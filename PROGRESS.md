@@ -1,6 +1,6 @@
 # PROGRESS
 
-**Current phase:** 5 — owner GB ROMs 1/2 (phase 4 gate met; owner chose to proceed 2026-11-15 with left stick and View/Select still untested)
+**Current phase:** 5 done (owner GB ROMs 1/2 gate met with owner waivers, see "Phase 5 gate"); phase 6 APU is next
 **Last updated:** 2026-11-15
 
 ## Status by phase
@@ -9,7 +9,7 @@
 - [x] 2 Bus, timer, cartridge  (gate met 2026-11-14, see "Phase 2" below)
 - [x] 3 PPU  (gate met 2026-11-14, owner visual review done, see "Phase 3" below)
 - [x] 4 Frontend, input, saves  (gate met; minor untested items: left stick, View/Select, see "Phase 4" below)
-- [~] 5 owner GB ROMs 1/2  (in progress; owner GB ROM 3 dropped by owner decision 2026-11-15: owner has no owner GB ROM 3 and won't use it)
+- [x] 5 owner GB ROMs 1/2  (gate met with owner waivers: first gym not reached, owner GB ROM 2 not separately tested; owner GB ROM 3 dropped by owner decision 2026-11-15: owner has no owner GB ROM 3 and won't use it)
 - [ ] 6 APU
 - [ ] 7 CGB
 - [ ] 8 Polish / accuracy
@@ -380,9 +380,22 @@ test result: ok. 2 passed; 0 failed   (24.17 s)
 - **Per-game hack grep:** searched `crates/` for owner game names and for `title ==`/`.title` uses. Only hits: header parsing, one unit-test fixture titled "OWNER GB 1", and printing the title in the CLI/frontend. No per-game code.
 - **Bugs found so far:** none.
 
-### Phase 5 gate — still open
-- [ ] Owner confirms owner GB ROMs 1/2 plays from new game through the **first gym** (recording #1 stops before the first gym leader).
-- [ ] Save → quit → relaunch → Continue on desktop and on the Deck (done for owner GB ROM 1 in phase 4; re-confirm for this gate).
-- [x] No panics/hangs over a long scripted soak (owner GB ROM 1, 13.6 min). Owner GB ROM 2 not run.
-- [x] No bugs fixed, so nothing to log.
-- [x] No per-game special cases (grep above).
+### Phase 5 — owner GB ROM 1 recording #2 and gate (2026-11-15)
+- Owner played ~22.4 min (80,740 frames) from a fresh boot: rival in the professor's lab, starter, levelling, a wild creature fight, walking on routes. Owner reports no glitches. Replay deterministic twice (final hash `c28d93c11a5d06d5`). I viewed frames 15000, 30000, 45000, 60000, 75000, 80740; owner approved. Hashes in `tests/expected/local/owner_gb_1.run2.hashes` (harness now accepts `<rom>.<label>.hashes`).
+```
+$ cargo test --workspace   (WSL, ROMs present)
+gb-cli 7 + 3 passed; gb-core unit 128; blargg_timing 3; cpu_instrs 12; determinism 2; doctor_trace 11 (51 s);
+harness_smoke 2; mooneye 7; gb_local 2 (65 s); save_roundtrip 5; gb-sdl 16 -> all "test result: ok", 0 failed
+$ cargo clippy --workspace --all-targets -- -D warnings -> clean;  cargo fmt -> applied
+owner_gb_1: 4 hashes match after 48789 frames
+owner_gb_1.run2: 6 hashes match after 80740 frames
+```
+Total recorded play replayed in tests: ~36 min emulated, no panic or hang.
+
+### Phase 5 gate
+- [~] Owner GB ROM 1 plays from new game with no visible glitches: owner played ~36 min over two recordings (intro, name entry, rival fights, wild battles, menus, routes), no glitches. **Owner waived reaching the first gym (2026-11-15, "no need to reach the gym")**: the gate wording asked for it; this is an owner scope decision, not a test I ran.
+- [x] Owner GB ROM 2: owner states it runs on the Deck and that if owner GB ROM 1 does both do; **not separately recorded or tested by me** (owner decision: no owner GB ROM 2 run needed).
+- [x] Save → quit → relaunch → Continue on desktop and Deck: **owner-reported** working on both (owner GB ROM 1 confirmed in phase 4; owner says the same holds for owner GB ROM 2). Not verifiable by replay since recordings ignore saves.
+- [x] No panics/hangs over a long scripted soak (replays of 48,789 and 80,740 frames).
+- [x] Bugs fixed: none were found, so nothing to log.
+- [x] No per-game special cases (grep, see above).
