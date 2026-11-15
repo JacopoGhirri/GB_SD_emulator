@@ -366,3 +366,23 @@ Owner GB ROM 3 dropped from scope by owner decision (no ROM, won't use it). `rom
 - Determinism check: same script replayed twice on owner GB ROM 1 gave identical hashes (`frame 200: 6b70ab86acc6fafa`, `frame 400: 4d2cb65c748170f7`).
 
 Next (needs the owner): record a new-game playthrough with `gb-sdl --record`.
+
+### Phase 5 — owner GB ROM 1 recording #1 (2026-11-15)
+- Owner played ~13.6 min from a fresh boot with `gb-sdl --record` (48,789 frames): new game, professor intro, name entry, rival fight (won), wild fight (won), fled from two wild creatures. Owner reports no glitches; sprites appear a moment after entering a map (very likely normal Gen 1 behaviour, not confirmed against another emulator).
+- Replay is deterministic (twice: final hash `54ccc208a5b8d74f`). I viewed screenshots at frames 3000 (professor: "So your name is <player>!"), 10000 (first town), 25000 (rival fight, starter 4/22, "<player> defeat…"), 48789 (grass area with sign and ledge). Owner confirmed these match the session.
+- Approved hashes (frames 3000/10000/25000/48789) are in `tests/expected/local/owner_gb_1.hashes`, script in `owner_gb_1.input`.
+```
+$ cargo test -p gb-core --test gb_local -- --nocapture
+owner_gb_1: 4 hashes match after 48789 frames
+test result: ok. 2 passed; 0 failed   (24.17 s)
+```
+- **Soak (partial):** that 13.6-minute replay ran to the end with no panic or hang, so the "10+ minutes" requirement is met for owner GB ROM 1. Not yet done for owner GB ROM 2.
+- **Per-game hack grep:** searched `crates/` for owner game names and for `title ==`/`.title` uses. Only hits: header parsing, one unit-test fixture titled "OWNER GB 1", and printing the title in the CLI/frontend. No per-game code.
+- **Bugs found so far:** none.
+
+### Phase 5 gate — still open
+- [ ] Owner confirms owner GB ROMs 1/2 plays from new game through the **first gym** (recording #1 stops before the first gym leader).
+- [ ] Save → quit → relaunch → Continue on desktop and on the Deck (done for owner GB ROM 1 in phase 4; re-confirm for this gate).
+- [x] No panics/hangs over a long scripted soak (owner GB ROM 1, 13.6 min). Owner GB ROM 2 not run.
+- [x] No bugs fixed, so nothing to log.
+- [x] No per-game special cases (grep above).
