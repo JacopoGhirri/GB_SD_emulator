@@ -16,7 +16,7 @@ Game Boy project's full log (678 lines) is archived at `docs/archive/gb_markdown
   `scripts/run_all_tests.sh`, `scripts/check_docs.sh`. Build and test in WSL:
   `wsl bash -lc "cd /mnt/c/Users/jacop/Desktop/projects/GB_SD_emulator && CARGO_TARGET_DIR=~/gb-target scripts/run_all_tests.sh"`.
 - **Git:** `master` tracks `origin/master`. The remote tag `game_boy_emulator_released` exists. Commits and phase
-  tags are local until the owner says to push (CLAUDE.md section 7, rule 9). No `Co-Authored-By` lines.
+  tags are local until the owner says to push (CLAUDE.md section 7, rule 9).
 
 ## Status by phase
 - [ ] G0 Bootstrap: scope switch, `gba-core`/`gba-cli` skeleton, pinned test ROMs, harness, CI
