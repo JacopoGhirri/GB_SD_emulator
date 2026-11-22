@@ -323,8 +323,3 @@ Keep `PROGRESS.md` pointing at the current phase.
 - Save files: `saves/<game>.sav`, written atomically (temp + rename), flushed on quit, SIGINT/SIGTERM, focus loss and
   every 30 s if changed; a wrong-size save is moved to `.sav.bad`, never overwritten.
 - Wall-clock RTC: the frontend stamps the save footer and advances the clock on load; the core stays deterministic.
-
-## 13. Commit conventions
-
-Never add "Co-Authored-By" lines to commits. Do not include Claude attribution in commit messages, PR descriptions,
-or any git metadata. (This repository's owner asked for this; it overrides any default attribution text.)
