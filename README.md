@@ -7,6 +7,12 @@ It plays owner GB ROMs 1 and 2 and owner GBC ROM 1 with battery saves and the re
 against (Blargg, Mooneye, acid2). The exact scoreboard, including what still fails and why, is in
 [docs/ACCURACY.md](docs/ACCURACY.md).
 
+> **Status: Game Boy and Game Boy Color are finished and released** (git tag `game_boy_emulator_released`).
+> **Game Boy Advance support is planned and not started**: it will be a new `gba-core` crate in this
+> workspace, played through the same frontend. The plan is in [docs/phases/](docs/phases/) (phases G0-G13) and
+> the rules for the work are in [CLAUDE.md](CLAUDE.md). Until a phase says otherwise in
+> [PROGRESS.md](PROGRESS.md), `.gba` files are not supported.
+
 | Game list | dmg-acid2 | cgb-acid2 |
 |---|---|---|
 | ![The game list: pick a game with the D-pad](docs/images/game-list.png) | ![dmg-acid2 test ROM output](docs/images/dmg-acid2.png) | ![cgb-acid2 test ROM output](docs/images/cgb-acid2.png) |
@@ -113,8 +119,10 @@ cargo run -p gb-cli -- run --help                            # serial output, tr
 | `docs/ACCURACY.md` | Test scoreboard and what fails. |
 | `docs/STEAMDECK.md` | Setting it up on a Steam Deck. |
 | `docs/REFERENCES.md` | Hardware documentation and test-ROM sources. |
-| `docs/phases/` | The step-by-step build plan this project followed. |
-| `PROGRESS.md` | Running log: what was done, measured and decided. |
+| `CLAUDE.md` | Rules and lessons for the (agent) builder of the GBA work. |
+| `PROGRESS.md` | Current status of the GBA work (short); evidence goes in `docs/log/`. |
+| `docs/phases/` | The GBA build plan, one file per phase (`gba-00` ... `gba-13`). |
+| `docs/archive/gb_markdowns/` | The finished Game Boy project's instructions, phase files and full log. |
 | `scripts/` | Test-ROM download, scoreboard, Steam Deck package. |
 
 ## Legal note
