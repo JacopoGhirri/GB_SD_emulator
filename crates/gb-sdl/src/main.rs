@@ -9,6 +9,7 @@
 
 mod audio;
 mod config;
+mod console;
 mod files;
 mod font;
 mod frontend;
@@ -29,10 +30,8 @@ use std::process::ExitCode;
 use config::Config;
 use frontend::Frontend;
 use game::{Exit, PlayOpts};
-use gb_core::{SCREEN_HEIGHT, SCREEN_WIDTH};
 use layout::Layout;
 use menu::{Choice, Menu};
-use sdl2::pixels::PixelFormatEnum;
 use sdl2::video::FullscreenType;
 
 const USAGE: &str =
@@ -190,8 +189,8 @@ fn run(args: Args) -> Result<(), String> {
         a.volume = cfg.volume;
     }
     let (w, h) = (
-        SCREEN_WIDTH as u32 * cfg.scale,
-        SCREEN_HEIGHT as u32 * cfg.scale,
+        console::MENU_SIZE.0 as u32 * cfg.scale,
+        console::MENU_SIZE.1 as u32 * cfg.scale,
     );
     // Nearest-neighbour scaling (SDL hint "0"). Integer scale makes this crisp anyway.
     sdl2::hint::set("SDL_RENDER_SCALE_QUALITY", "0");
@@ -205,15 +204,8 @@ fn run(args: Args) -> Result<(), String> {
             .set_fullscreen(FullscreenType::Desktop)?;
     }
     let creator = canvas.texture_creator();
-    let texture = creator
-        .create_texture_streaming(
-            PixelFormatEnum::ARGB8888,
-            SCREEN_WIDTH as u32,
-            SCREEN_HEIGHT as u32,
-        )
-        .map_err(|e| e.to_string())?;
     let events = sdl.event_pump()?;
-    let mut fe = Frontend::new(canvas, texture, events, controllers, audio, cfg);
+    let mut fe = Frontend::new(canvas, &creator, events, controllers, audio, cfg)?;
     let opts = PlayOpts {
         frames: args.frames,
         record: args.record.clone(),
@@ -229,7 +221,7 @@ fn run(args: Args) -> Result<(), String> {
     let games_dir = layout
         .games_dir()
         .ok_or("internal error: folder mode without a games folder")?;
-    let mut menu = Menu::new(library::scan(&games_dir));
+    let mut menu = Menu::new(library::scan(&games_dir, console::GAME_EXTENSIONS));
     loop {
         match menu::run(&mut fe, &mut menu)? {
             Choice::Quit => break,
@@ -244,7 +236,7 @@ fn run(args: Args) -> Result<(), String> {
             },
         }
         // The folder may have changed while we played (a ROM copied in).
-        menu.refresh(library::scan(&games_dir));
+        menu.refresh(library::scan(&games_dir, console::GAME_EXTENSIONS));
     }
     Ok(())
 }

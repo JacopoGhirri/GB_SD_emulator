@@ -9,7 +9,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use gb_core::GameBoy;
+use crate::console::Console;
 
 /// How often a changed save is flushed while playing.
 pub const FLUSH_INTERVAL: Duration = Duration::from_secs(30);
@@ -65,23 +65,23 @@ impl SaveFile {
         }
     }
 
-    /// Load an existing save (if any) into `gb`. Problems are reported on stderr and never
+    /// Load an existing save (if any) into the console. Problems are reported on stderr and never
     /// abort: a corrupt save is moved to `<rom>.sav.bad` instead of being overwritten.
-    pub fn open(path: &Path, gb: &mut GameBoy) -> SaveFile {
+    pub fn open(path: &Path, console: &mut dyn Console) -> SaveFile {
         let path = path.to_path_buf();
-        // `save_ram()` is empty exactly when the cartridge has no battery.
-        let enabled = !gb.save_ram().is_empty();
+        let expected = console.save_data().map(|d| d.len());
+        let enabled = expected.is_some();
         let mut file = SaveFile {
             path,
             enabled,
-            has_rtc: gb.cartridge().has_rtc(),
+            has_rtc: console.has_rtc(),
             last_written: Vec::new(),
             last_flush: Instant::now(),
         };
         if !enabled {
             return file;
         }
-        let expected = gb.save_ram().len();
+        let expected = expected.unwrap_or(0);
         match fs::read(&file.path) {
             Ok(data) => {
                 // The RTC footer may be 44 or 48 bytes, so accept a small range above RAM size.
@@ -100,12 +100,11 @@ impl SaveFile {
                         eprintln!("warning: could not move the bad save aside: {e}");
                     }
                 } else {
-                    gb.load_save_ram(&data);
+                    if let Err(e) = console.load_save_data(&data) {
+                        eprintln!("warning: {}: {e}", file.path.display());
+                    }
                     file.last_written = data;
-                    if gb.cartridge().has_rtc() {
-                        let saved = gb.cartridge().save_timestamp().unwrap_or(0);
-                        let secs = elapsed_since(saved, unix_now());
-                        gb.cartridge_mut().advance_rtc_seconds(secs);
+                    if let Some(secs) = console.rtc_catch_up(unix_now()) {
                         eprintln!("RTC advanced by {secs} s of real time since the last session");
                     }
                 }
@@ -117,15 +116,15 @@ impl SaveFile {
     }
 
     /// Write the save if it changed since the last write (`force` skips the 30 s timer).
-    pub fn flush(&mut self, gb: &mut GameBoy, force: bool) {
+    pub fn flush(&mut self, console: &mut dyn Console, force: bool) {
         if !self.enabled || (!force && self.last_flush.elapsed() < FLUSH_INTERVAL) {
             return;
         }
         self.last_flush = Instant::now();
-        if gb.cartridge().has_rtc() {
-            gb.cartridge_mut().set_save_timestamp(unix_now());
-        }
-        let mut data = gb.save_ram();
+        console.rtc_stamp(unix_now());
+        let Some(mut data) = console.save_data() else {
+            return;
+        };
         // The timestamp changes on every call; only RAM or clock-register changes count.
         if self.same_as_last(&data) {
             return;

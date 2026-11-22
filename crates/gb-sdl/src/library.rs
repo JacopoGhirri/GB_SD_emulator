@@ -1,4 +1,5 @@
-//! Finding the games to list: `.gb` and `.gbc` files under the `games/` folder.
+//! Finding the games to list: files with the given extensions (`.gb`, `.gbc`; `.gba` from phase G8)
+//! under the `games/` folder.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -13,19 +14,19 @@ pub struct Game {
     pub name: String,
 }
 
-fn is_game_file(path: &Path) -> bool {
+fn is_game_file(path: &Path, extensions: &[&str]) -> bool {
     path.extension()
         .and_then(|e| e.to_str())
-        .is_some_and(|e| e.eq_ignore_ascii_case("gb") || e.eq_ignore_ascii_case("gbc"))
+        .is_some_and(|e| extensions.iter().any(|x| e.eq_ignore_ascii_case(x)))
 }
 
 /// All games under `dir`, sorted by name (case-insensitive) so the list order never changes
 /// between runs. Hidden files and folders (leading `.`) are skipped. Unreadable sub-folders
 /// are skipped; an unreadable `dir` itself is an error with a message fit to show on screen.
-pub fn scan(dir: &Path) -> Result<Vec<Game>, String> {
+pub fn scan(dir: &Path, extensions: &[&str]) -> Result<Vec<Game>, String> {
     let mut games = Vec::new();
     let entries = fs::read_dir(dir).map_err(|e| format!("cannot read {}: {e}", dir.display()))?;
-    collect(entries, 0, &mut games);
+    collect(entries, 0, extensions, &mut games);
     games.sort_by(|a, b| {
         a.name
             .to_lowercase()
@@ -35,7 +36,7 @@ pub fn scan(dir: &Path) -> Result<Vec<Game>, String> {
     Ok(games)
 }
 
-fn collect(entries: fs::ReadDir, depth: usize, out: &mut Vec<Game>) {
+fn collect(entries: fs::ReadDir, depth: usize, extensions: &[&str], out: &mut Vec<Game>) {
     for entry in entries.flatten() {
         let path = entry.path();
         let hidden = entry.file_name().to_string_lossy().starts_with('.');
@@ -49,10 +50,10 @@ fn collect(entries: fs::ReadDir, depth: usize, out: &mut Vec<Game>) {
         if meta.is_dir() {
             if depth < MAX_DEPTH {
                 if let Ok(sub) = fs::read_dir(&path) {
-                    collect(sub, depth + 1, out);
+                    collect(sub, depth + 1, extensions, out);
                 }
             }
-        } else if meta.is_file() && is_game_file(&path) {
+        } else if meta.is_file() && is_game_file(&path, extensions) {
             let name = path
                 .file_stem()
                 .map_or_else(String::new, |s| s.to_string_lossy().into_owned());
@@ -64,6 +65,8 @@ fn collect(entries: fs::ReadDir, depth: usize, out: &mut Vec<Game>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const GB: &[&str] = crate::console::GAME_EXTENSIONS;
 
     fn temp_dir(name: &str) -> PathBuf {
         let d = std::env::temp_dir().join(format!("gb-sdl-lib-{name}-{}", std::process::id()));
@@ -98,7 +101,7 @@ mod tests {
         ] {
             touch(&d.join(f));
         }
-        let games = scan(&d).unwrap();
+        let games = scan(&d, GB).unwrap();
         assert_eq!(names(&games), ["Alleyway", "color", "mono", "Tetris"]);
         assert_eq!(games[1].path, d.join("color.GBC"));
         let _ = fs::remove_dir_all(d);
@@ -112,7 +115,7 @@ mod tests {
         touch(&d.join("a/b/c/three.gb")); // depth 3: still found
         touch(&d.join(".hidden/secret.gb"));
         touch(&d.join(".dot.gb"));
-        let games = scan(&d).unwrap();
+        let games = scan(&d, GB).unwrap();
         assert_eq!(names(&games), ["one", "three"]);
         let _ = fs::remove_dir_all(d);
     }
@@ -122,8 +125,8 @@ mod tests {
         let d = temp_dir("dupes");
         touch(&d.join("x/game.gb"));
         touch(&d.join("y/game.gb"));
-        let a = scan(&d).unwrap();
-        let b = scan(&d).unwrap();
+        let a = scan(&d, GB).unwrap();
+        let b = scan(&d, GB).unwrap();
         assert_eq!(a, b);
         assert!(a[0].path < a[1].path);
         let _ = fs::remove_dir_all(d);
@@ -132,8 +135,8 @@ mod tests {
     #[test]
     fn empty_folder_is_not_an_error_but_a_missing_one_is() {
         let d = temp_dir("empty");
-        assert_eq!(scan(&d).unwrap(), []);
-        let err = scan(&d.join("nope")).unwrap_err();
+        assert_eq!(scan(&d, GB).unwrap(), []);
+        let err = scan(&d.join("nope"), GB).unwrap_err();
         assert!(err.starts_with("cannot read "), "{err}");
         let _ = fs::remove_dir_all(d);
     }

@@ -1,8 +1,8 @@
-//! Input mapping: keyboard and gamepad -> Game Boy buttons. Pure functions over bit masks
+//! Input mapping: keyboard and gamepad -> console buttons. Pure functions over bit masks
 //! so they can be unit-tested without SDL devices.
 
 use crate::config::{Action, Bindings, Target};
-use gb_core::Buttons;
+use crate::console::Pad;
 use sdl2::controller::{Axis, Button};
 use sdl2::keyboard::Keycode;
 
@@ -30,30 +30,30 @@ pub fn volume_key(key: Keycode) -> Option<bool> {
 pub const STICK_DEADZONE: i16 = 12_000;
 
 /// Left stick -> D-pad bits (SDL y axis is positive downwards).
-pub fn stick_bits(x: i16, y: i16) -> u8 {
+pub fn stick_bits(x: i16, y: i16) -> u16 {
     let mut bits = 0;
     if x > STICK_DEADZONE {
-        bits |= Buttons::RIGHT;
+        bits |= Pad::RIGHT;
     } else if x < -STICK_DEADZONE {
-        bits |= Buttons::LEFT;
+        bits |= Pad::LEFT;
     }
     if y > STICK_DEADZONE {
-        bits |= Buttons::DOWN;
+        bits |= Pad::DOWN;
     } else if y < -STICK_DEADZONE {
-        bits |= Buttons::UP;
+        bits |= Pad::UP;
     }
     bits
 }
 
 /// Real hardware cannot press Left+Right or Up+Down together, and some games glitch when they
 /// see it. Choice: when both of an opposing pair are held, report neither.
-pub fn filter_opposites(bits: u8) -> u8 {
+pub fn filter_opposites(bits: u16) -> u16 {
     let mut b = bits;
-    if b & Buttons::LEFT != 0 && b & Buttons::RIGHT != 0 {
-        b &= !(Buttons::LEFT | Buttons::RIGHT);
+    if b & Pad::LEFT != 0 && b & Pad::RIGHT != 0 {
+        b &= !(Pad::LEFT | Pad::RIGHT);
     }
-    if b & Buttons::UP != 0 && b & Buttons::DOWN != 0 {
-        b &= !(Buttons::UP | Buttons::DOWN);
+    if b & Pad::UP != 0 && b & Pad::DOWN != 0 {
+        b &= !(Pad::UP | Pad::DOWN);
     }
     b
 }
@@ -61,11 +61,11 @@ pub fn filter_opposites(bits: u8) -> u8 {
 /// An action key/button went down (`true`) or up (`false`).
 pub type ActionEvent = (Action, bool);
 
-/// Held-input state, combined into one `Buttons` per frame.
+/// Held-input state, combined into one `Pad` per frame.
 pub struct InputState {
     bindings: Bindings,
-    keys: u8,
-    pad_buttons: u8,
+    keys: u16,
+    pad_buttons: u16,
     stick_x: i16,
     stick_y: i16,
     /// Pad inputs currently holding an action down, so unplugging can release them.
@@ -131,14 +131,14 @@ impl InputState {
             .collect()
     }
 
-    pub fn buttons(&self) -> Buttons {
-        Buttons(filter_opposites(
+    pub fn buttons(&self) -> Pad {
+        Pad(filter_opposites(
             self.keys | self.pad_buttons | stick_bits(self.stick_x, self.stick_y),
         ))
     }
 }
 
-fn set(bits: &mut u8, mask: u8, down: bool) {
+fn set(bits: &mut u16, mask: u16, down: bool) {
     if down {
         *bits |= mask;
     } else {
@@ -160,7 +160,7 @@ mod tests {
     fn keyboard_maps_to_buttons_and_actions() {
         let mut s = state(&Config::default());
         assert_eq!(s.key(Keycode::Z, true), None);
-        assert_eq!(s.buttons().0, Buttons::B);
+        assert_eq!(s.buttons().0, Pad::B);
         assert_eq!(s.key(Keycode::Z, false), None);
         assert_eq!(s.key(Keycode::Q, true), None, "unbound key");
         assert_eq!(s.key(Keycode::S, true), Some((Action::SlowMo, true)));
@@ -178,35 +178,32 @@ mod tests {
     fn face_buttons_default_and_swapped() {
         let mut s = state(&Config::default());
         s.pad_button(Button::B, true);
-        assert_eq!(s.buttons().0, Buttons::B);
+        assert_eq!(s.buttons().0, Pad::B);
         let cfg = Config {
             swap_ab: true,
             ..Config::default()
         };
         let mut s = state(&cfg);
         s.pad_button(Button::B, true);
-        assert_eq!(s.buttons().0, Buttons::A);
+        assert_eq!(s.buttons().0, Pad::A);
         assert_eq!(s.pad_button(Button::Guide, true), None);
-        assert_eq!(s.buttons().0, Buttons::A, "Guide is never mapped");
+        assert_eq!(s.buttons().0, Pad::A, "Guide is never mapped");
     }
 
     #[test]
     fn stick_deadzone_and_directions() {
         assert_eq!(stick_bits(0, 0), 0);
         assert_eq!(stick_bits(STICK_DEADZONE, 0), 0);
-        assert_eq!(stick_bits(20_000, -20_000), Buttons::RIGHT | Buttons::UP);
-        assert_eq!(stick_bits(-20_000, 20_000), Buttons::LEFT | Buttons::DOWN);
+        assert_eq!(stick_bits(20_000, -20_000), Pad::RIGHT | Pad::UP);
+        assert_eq!(stick_bits(-20_000, 20_000), Pad::LEFT | Pad::DOWN);
     }
 
     #[test]
     fn opposing_directions_cancel() {
-        let both = Buttons::LEFT | Buttons::RIGHT | Buttons::A;
-        assert_eq!(filter_opposites(both), Buttons::A);
-        assert_eq!(filter_opposites(Buttons::UP | Buttons::DOWN), 0);
-        assert_eq!(
-            filter_opposites(Buttons::UP | Buttons::LEFT),
-            Buttons::UP | Buttons::LEFT
-        );
+        let both = Pad::LEFT | Pad::RIGHT | Pad::A;
+        assert_eq!(filter_opposites(both), Pad::A);
+        assert_eq!(filter_opposites(Pad::UP | Pad::DOWN), 0);
+        assert_eq!(filter_opposites(Pad::UP | Pad::LEFT), Pad::UP | Pad::LEFT);
     }
 
     #[test]
@@ -214,9 +211,9 @@ mod tests {
         let mut s = state(&Config::default());
         s.key(Keycode::X, true);
         s.pad_button(Button::DPadLeft, true);
-        assert_eq!(s.buttons().0, Buttons::A | Buttons::LEFT);
+        assert_eq!(s.buttons().0, Pad::A | Pad::LEFT);
         s.clear_pad();
-        assert_eq!(s.buttons().0, Buttons::A);
+        assert_eq!(s.buttons().0, Pad::A);
         s.key(Keycode::X, false);
         assert_eq!(s.buttons().0, 0);
     }
@@ -227,7 +224,7 @@ mod tests {
         s.pad_axis(Axis::LeftX, 30_000);
         s.pad_axis(Axis::TriggerRight, 32_000);
         s.pad_axis(Axis::TriggerLeft, 32_000);
-        assert_eq!(s.buttons().0, Buttons::RIGHT);
+        assert_eq!(s.buttons().0, Pad::RIGHT);
         s.pad_axis(Axis::LeftX, 0);
         assert_eq!(s.buttons().0, 0);
     }

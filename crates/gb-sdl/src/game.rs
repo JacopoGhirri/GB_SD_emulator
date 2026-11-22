@@ -4,10 +4,10 @@
 
 use std::path::{Path, PathBuf};
 
-use gb_core::{Buttons, Cartridge, GameBoy, SCREEN_HEIGHT, SCREEN_WIDTH};
 use sdl2::event::{Event, WindowEvent};
 
 use crate::config::{Action, Bindings};
+use crate::console::{open_console, Console, Pad};
 use crate::frontend::Frontend;
 use crate::layout::Layout;
 use crate::{audio, files, input, pacing, palette, png, save};
@@ -34,8 +34,7 @@ const MENU_COMBO_FRAMES: u32 = 90;
 struct Session {
     rom: PathBuf,
     rom_bytes: Vec<u8>,
-    model: gb_core::Model,
-    gb: GameBoy,
+    console: Box<dyn Console>,
     save_path: PathBuf,
     save: save::SaveFile,
     recording: Option<RecordingFile>,
@@ -51,32 +50,32 @@ pub fn play(
 ) -> Result<Exit, String> {
     let rom_bytes =
         std::fs::read(rom).map_err(|e| format!("cannot read ROM {}: {e}", rom.display()))?;
-    let cart = Cartridge::from_bytes(rom_bytes.clone())
-        .map_err(|e| format!("cannot load {}: {e}", rom.display()))?;
-    eprintln!("loaded {}", cart.header().title);
-    let model = GameBoy::default_model_for(&cart);
-    let mut gb = GameBoy::new(cart, model);
+    let mut console = open_console(rom, rom_bytes.clone())?;
+    eprintln!("loaded {}", console.title());
+    if opts.record.is_some() && !console.supports_recording() {
+        return Err("--record is not available for this console yet".into());
+    }
+    fe.set_picture_size(console.size())?;
     let save_path = layout.adopt_legacy_save(rom);
     // Recording needs a fresh boot (see SaveFile::disabled), so it skips saves altogether.
     let save = if opts.record.is_some() {
         eprintln!("recording: save file ignored for this session");
         save::SaveFile::disabled(&save_path)
     } else {
-        save::SaveFile::open(&save_path, &mut gb)
+        save::SaveFile::open(&save_path, console.as_mut())
     };
     let recording = match &opts.record {
-        Some(path) => Some(RecordingFile::create(path, &gb.cartridge().header().title)?),
+        Some(path) => Some(RecordingFile::create(path, &console.title())?),
         None => None,
     };
     if let Some(a) = fe.audio.as_mut() {
-        gb.set_sample_rate(a.sample_rate());
+        console.set_sample_rate(a.sample_rate());
         a.prime();
     }
     let mut s = Session {
         rom: rom.to_path_buf(),
         rom_bytes,
-        model,
-        gb,
+        console,
         save_path,
         save,
         recording,
@@ -94,7 +93,7 @@ pub fn play(
         rec.finish(s.frame_count);
     }
     // Quit events also cover SIGINT/SIGTERM: SDL turns them into SDL_QUIT by default.
-    s.save.flush(&mut s.gb, true);
+    s.save.flush(s.console.as_mut(), true);
     result
 }
 
@@ -111,7 +110,8 @@ fn game_loop(
     let mut slot: u8 = 1;
     let mut palette = cfg.palette;
     // What is on screen: the core's frame with the DMG colour scheme applied.
-    let mut shown = vec![0u32; SCREEN_WIDTH * SCREEN_HEIGHT];
+    let (width, height) = s.console.size();
+    let mut shown = vec![0u32; width * height];
     let mut pacer = pacing::Pacer::new();
     let mut audio_scratch: Vec<f32> = Vec::new();
     let mut combo_frames: u32 = 0;
@@ -139,7 +139,7 @@ fn game_loop(
                 } => {
                     if let Some(ch) = input::mute_channel(k) {
                         s.muted_channels ^= 1 << ch;
-                        s.gb.set_muted_channels(s.muted_channels);
+                        s.console.set_muted_channels(s.muted_channels);
                         let state = if s.muted_channels & (1 << ch) != 0 {
                             "muted"
                         } else {
@@ -170,7 +170,7 @@ fn game_loop(
                     ..
                 } => {
                     // Flush on focus loss (the user may be about to kill the process).
-                    s.save.flush(&mut s.gb, true);
+                    s.save.flush(s.console.as_mut(), true);
                 }
                 _ => {}
             }
@@ -201,15 +201,15 @@ fn game_loop(
                 (Action::Reset, true) => {
                     // Keep the battery save (real hardware keeps SRAM across a reset): flush it,
                     // rebuild the console from the ROM and read the save back.
-                    s.save.flush(&mut s.gb, true);
-                    match Cartridge::from_bytes(s.rom_bytes.clone()) {
-                        Ok(cart) => {
-                            s.gb = GameBoy::new(cart, s.model);
+                    s.save.flush(s.console.as_mut(), true);
+                    match open_console(&s.rom, s.rom_bytes.clone()) {
+                        Ok(console) => {
+                            s.console = console;
                             if let Some(a) = &fe.audio {
-                                s.gb.set_sample_rate(a.sample_rate());
+                                s.console.set_sample_rate(a.sample_rate());
                             }
-                            s.gb.set_muted_channels(s.muted_channels);
-                            s.save = save::SaveFile::open(&s.save_path, &mut s.gb);
+                            s.console.set_muted_channels(s.muted_channels);
+                            s.save = save::SaveFile::open(&s.save_path, s.console.as_mut());
                             fe.notice.show(&mut fe.canvas, "reset");
                         }
                         Err(e) => fe
@@ -219,7 +219,7 @@ fn game_loop(
                 }
                 (Action::Screenshot, true) => {
                     let path = layout.next_screenshot_path(&s.rom);
-                    let png = png::encode_rgb(SCREEN_WIDTH as u32, SCREEN_HEIGHT as u32, &shown);
+                    let png = png::encode_rgb(width as u32, height as u32, &shown);
                     let written = path
                         .parent()
                         .map_or(Ok(()), std::fs::create_dir_all)
@@ -235,7 +235,7 @@ fn game_loop(
                 }
                 (Action::NextPalette, true) => {
                     palette = palette::next(palette);
-                    let note = if s.gb.cgb_mode() {
+                    let note = if !s.console.dmg_palette_applies() {
                         format!(
                             "palette {} (applies to DMG games only)",
                             palette::name(palette)
@@ -250,14 +250,16 @@ fn game_loop(
                     fe.notice
                         .show(&mut fe.canvas, &format!("state slot {slot}"));
                 }
-                (Action::SaveState, true) => match files::save_state(&s.gb, layout, &s.rom, slot) {
-                    Ok(n) => fe
-                        .notice
-                        .show(&mut fe.canvas, &format!("saved state {slot} ({n} bytes)")),
-                    Err(e) => fe.notice.show(&mut fe.canvas, &e),
-                },
+                (Action::SaveState, true) => {
+                    match files::save_state(s.console.as_ref(), layout, &s.rom, slot) {
+                        Ok(n) => fe
+                            .notice
+                            .show(&mut fe.canvas, &format!("saved state {slot} ({n} bytes)")),
+                        Err(e) => fe.notice.show(&mut fe.canvas, &e),
+                    }
+                }
                 (Action::LoadState, true) => {
-                    match files::load_state(&mut s.gb, layout, &s.rom, slot) {
+                    match files::load_state(s.console.as_mut(), layout, &s.rom, slot) {
                         Ok(()) => fe
                             .notice
                             .show(&mut fe.canvas, &format!("loaded state {slot}")),
@@ -270,7 +272,7 @@ fn game_loop(
         fe.notice.tick(&mut fe.canvas);
 
         // No keyboard in Game Mode: holding Start+Select returns to the game list.
-        let both = Buttons::START | Buttons::SELECT;
+        let both = Pad::START | Pad::SELECT;
         if layout.is_folder() && input.buttons().0 & both == both {
             combo_frames += 1;
             if combo_frames == MENU_COMBO_FRAMES / 3 {
@@ -287,23 +289,23 @@ fn game_loop(
         }
 
         if !paused {
-            s.gb.set_buttons(input.buttons());
+            s.console.set_pad(input.buttons());
             if let Some(rec) = s.recording.as_mut() {
-                rec.frame(s.frame_count, input.buttons().0);
+                rec.frame(s.frame_count, input.buttons().gb_mask());
             }
-            s.gb.run_frame();
+            s.console.run_frame();
             s.frame_count += 1;
         }
 
         // The scheme only recolours DMG output; CGB games already carry their own colours.
-        if s.gb.cgb_mode() {
-            shown.copy_from_slice(s.gb.framebuffer());
+        if s.console.dmg_palette_applies() {
+            palette::apply(palette, s.console.framebuffer(), &mut shown);
         } else {
-            palette::apply(palette, s.gb.framebuffer(), &mut shown);
+            shown.copy_from_slice(s.console.framebuffer());
         }
         fe.present(&shown)?;
 
-        s.save.flush(&mut s.gb, false);
+        s.save.flush(s.console.as_mut(), false);
 
         if !paused && opts.frames.is_some_and(|n| s.frame_count >= n) {
             return Ok(Exit::Quit);
@@ -313,15 +315,15 @@ fn game_loop(
         // discard the audio instead of playing it at the wrong pitch.
         let speed = if slow_mo {
             Some(cfg.slow_mo_speed)
-        } else if paused || fe.audio.is_none() {
+        } else if paused || fe.audio.is_none() || !s.console.produces_audio() {
             Some(1.0)
         } else {
             None
         };
         match (fe.audio.as_mut(), speed) {
-            (Some(a), None) => a.push_and_wait(&mut s.gb, &mut audio_scratch),
+            (Some(a), None) => a.push_and_wait(s.console.as_mut(), &mut audio_scratch),
             (Some(a), Some(sp)) => {
-                a.discard(&mut s.gb, &mut audio_scratch);
+                a.discard(s.console.as_mut(), &mut audio_scratch);
                 pacer.wait_for_next_frame(sp);
             }
             (None, sp) => pacer.wait_for_next_frame(sp.unwrap_or(1.0)),

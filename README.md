@@ -72,6 +72,7 @@ when first needed. See [docs/STEAMDECK.md](docs/STEAMDECK.md) for running it on 
 | | Keyboard | Gamepad |
 |---|---|---|
 | D-pad, A, B, Start, Select | arrows, X, Z, Enter, Backspace or Right Shift | D-pad or left stick, A, B, Menu, View |
+| L, R (Game Boy Advance games only) | Q, W | shoulder buttons |
 | Pause / reset | P / F10 | |
 | Slow motion (hold) | S | |
 | Quick save / quick load / next slot | F5 / F8 / F6 | |

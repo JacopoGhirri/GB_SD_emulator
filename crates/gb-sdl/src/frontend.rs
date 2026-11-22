@@ -4,24 +4,37 @@
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
-use gb_core::{SCREEN_HEIGHT, SCREEN_WIDTH};
 use sdl2::controller::GameController;
 use sdl2::event::Event;
 use sdl2::pixels::Color;
+use sdl2::pixels::PixelFormatEnum;
 use sdl2::rect::Rect;
-use sdl2::render::{Canvas, Texture};
-use sdl2::video::{FullscreenType, Window};
+use sdl2::render::{Canvas, Texture, TextureCreator};
+use sdl2::video::{FullscreenType, Window, WindowContext};
 use sdl2::{EventPump, GameControllerSubsystem};
 
 use crate::audio::Audio;
 use crate::config::Config;
+use crate::console::MENU_SIZE;
 use crate::video;
 
 const TITLE: &str = "gb-sdl";
 
+fn new_texture(
+    creator: &TextureCreator<WindowContext>,
+    size: (usize, usize),
+) -> Result<Texture<'_>, String> {
+    creator
+        .create_texture_streaming(PixelFormatEnum::ARGB8888, size.0 as u32, size.1 as u32)
+        .map_err(|e| e.to_string())
+}
+
 pub struct Frontend<'a> {
     pub canvas: Canvas<Window>,
+    creator: &'a TextureCreator<WindowContext>,
     texture: Texture<'a>,
+    /// Size of the picture the texture holds (the console's, or the game list's).
+    size: (usize, usize),
     pub events: EventPump,
     controllers: GameControllerSubsystem,
     pads: HashMap<u32, GameController>,
@@ -34,35 +47,59 @@ pub struct Frontend<'a> {
 impl<'a> Frontend<'a> {
     pub fn new(
         canvas: Canvas<Window>,
-        texture: Texture<'a>,
+        creator: &'a TextureCreator<WindowContext>,
         events: EventPump,
         controllers: GameControllerSubsystem,
         audio: Option<Audio>,
         cfg: Config,
-    ) -> Frontend<'a> {
-        Frontend {
+    ) -> Result<Frontend<'a>, String> {
+        let size = MENU_SIZE;
+        Ok(Frontend {
             canvas,
-            texture,
+            creator,
+            texture: new_texture(creator, size)?,
+            size,
             events,
             controllers,
             pads: HashMap::new(),
             audio,
             cfg,
             notice: Notice::default(),
-            pixels: vec![0u8; SCREEN_WIDTH * SCREEN_HEIGHT * 4],
-        }
+            pixels: vec![0u8; size.0 * size.1 * 4],
+        })
     }
 
-    /// Show one 160x144 picture (`0x00RRGGBB`), scaled by the largest whole number that fits.
+    /// Switch the picture size (a game of another console starts, or the list returns). The
+    /// texture is re-created and cleared, so no stale frame of the old size can be drawn. A
+    /// windowed desktop window follows to `scale * size`; fullscreen (and so Game Mode) never
+    /// resizes. Does nothing when the size is unchanged.
+    pub fn set_picture_size(&mut self, size: (usize, usize)) -> Result<(), String> {
+        if size == self.size {
+            return Ok(());
+        }
+        self.texture = new_texture(self.creator, size)?;
+        self.pixels = vec![0u8; size.0 * size.1 * 4];
+        self.size = size;
+        if self.canvas.window().fullscreen_state() == FullscreenType::Off {
+            let scale = self.cfg.scale;
+            self.canvas
+                .window_mut()
+                .set_size(size.0 as u32 * scale, size.1 as u32 * scale)
+                .map_err(|e| e.to_string())?;
+        }
+        Ok(())
+    }
+
+    /// Show one picture of the current size (`0x00RRGGBB`), scaled by the largest whole number that fits.
     pub fn present(&mut self, frame: &[u32]) -> Result<(), String> {
         for (dst, px) in self.pixels.as_chunks_mut::<4>().0.iter_mut().zip(frame) {
             *dst = px.to_le_bytes(); // ARGB8888 little-endian: B, G, R, A
         }
         self.texture
-            .update(None, &self.pixels, SCREEN_WIDTH * 4)
+            .update(None, &self.pixels, self.size.0 * 4)
             .map_err(|e| e.to_string())?;
         let (ww, wh) = self.canvas.output_size()?;
-        let (x, y, rw, rh) = video::dest_rect(ww, wh);
+        let (x, y, rw, rh) = video::dest_rect((ww, wh), (self.size.0 as u32, self.size.1 as u32));
         self.canvas.set_draw_color(Color::RGB(0, 0, 0));
         self.canvas.clear();
         self.canvas

@@ -97,6 +97,7 @@ during pause or slow motion.
 
 | Module | Role |
 |---|---|
+| `console.rs` | The `Console` trait (what the frontend needs from a core), `Pad` (ten buttons), `open_console` (picks the core by extension), the Game Boy adapter. The GBA adapter arrives in phase G8 |
 | `main.rs` | Arguments, choosing direct or folder mode, SDL set-up, the list-then-play loop |
 | `frontend.rs` | Window, audio device and gamepads shared by the list and the game; status messages |
 | `menu.rs` / `library.rs` / `font.rs` | The game list: scanning `games/`, drawing in the 160x144 picture, a built-in 5x7 font |
@@ -106,8 +107,8 @@ during pause or slow motion.
 | `save.rs` / `files.rs` | Atomic battery-save writes, state slots |
 | `audio.rs` / `pacing.rs` / `video.rs` / `palette.rs` / `png.rs` | Audio queue, timer pacer, integer scaling, DMG colour schemes, a small PNG writer for screenshots |
 
-The game list is drawn into the same 160x144 picture as a game, so it shares the window, scaling and
-pacing. Leaving a game returns to the list; `Exit::Menu` versus `Exit::Quit` in `game.rs` decides.
+The game list is drawn into a 160x144 picture (the Game Boy's size), so it shares the window, scaling and
+pacing. The picture size comes from the console (`Console::size`); `Frontend::set_picture_size` re-creates the texture when it changes (a windowed window resizes to `scale * size`, fullscreen never does). Leaving a game returns to the list; `Exit::Menu` versus `Exit::Quit` in `game.rs` decides.
 
 ## 5. Adding a cartridge mapper
 

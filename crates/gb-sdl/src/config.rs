@@ -15,7 +15,7 @@
 //! key.slow_mo = S, Tab        # keyboard: comma-separated SDL key names
 //! pad.pause = x               # gamepad: SDL button names
 //! ```
-//! Bindable names: `right left up down a b start select quit fullscreen slow_mo
+//! Bindable names: `right left up down a b l r start select quit fullscreen slow_mo
 //! pause reset screenshot save_state load_state next_slot next_palette`.
 //! A `key.NAME` / `pad.NAME` line *replaces* that control's default bindings.
 //! Pad names are SDL's: `a b x y back start leftshoulder rightshoulder dpup dpdown dpleft
@@ -23,12 +23,12 @@
 
 use std::path::{Path, PathBuf};
 
+use crate::console::Pad;
 use crate::palette;
-use gb_core::Buttons;
 use sdl2::controller::Button;
 use sdl2::keyboard::Keycode;
 
-/// Things the frontend can be asked to do (as opposed to Game Boy buttons).
+/// Things the frontend can be asked to do (as opposed to console buttons).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Action {
     Quit,
@@ -51,7 +51,7 @@ pub enum Action {
 /// What a key or pad input does.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Target {
-    Button(u8),
+    Button(u16),
     Action(Action),
 }
 
@@ -66,37 +66,26 @@ type ControlRow = (
 const CONTROLS: &[ControlRow] = &[
     (
         "right",
-        Target::Button(Buttons::RIGHT),
+        Target::Button(Pad::RIGHT),
         &["Right"],
         &["dpright"],
     ),
-    (
-        "left",
-        Target::Button(Buttons::LEFT),
-        &["Left"],
-        &["dpleft"],
-    ),
-    ("up", Target::Button(Buttons::UP), &["Up"], &["dpup"]),
-    (
-        "down",
-        Target::Button(Buttons::DOWN),
-        &["Down"],
-        &["dpdown"],
-    ),
-    ("a", Target::Button(Buttons::A), &["X"], &["a"]),
-    ("b", Target::Button(Buttons::B), &["Z"], &["b"]),
-    (
-        "start",
-        Target::Button(Buttons::START),
-        &["Return"],
-        &["start"],
-    ),
+    ("left", Target::Button(Pad::LEFT), &["Left"], &["dpleft"]),
+    ("up", Target::Button(Pad::UP), &["Up"], &["dpup"]),
+    ("down", Target::Button(Pad::DOWN), &["Down"], &["dpdown"]),
+    ("a", Target::Button(Pad::A), &["X"], &["a"]),
+    ("b", Target::Button(Pad::B), &["Z"], &["b"]),
+    ("start", Target::Button(Pad::START), &["Return"], &["start"]),
     (
         "select",
-        Target::Button(Buttons::SELECT),
+        Target::Button(Pad::SELECT),
         &["Backspace", "Right Shift"],
         &["back"],
     ),
+    // L and R exist on the Game Boy Advance only; a Game Boy game ignores them. The game list
+    // pages with the shoulder buttons, but the list and a game are never active together.
+    ("l", Target::Button(Pad::L), &["Q"], &["leftshoulder"]),
+    ("r", Target::Button(Pad::R), &["W"], &["rightshoulder"]),
     ("quit", Target::Action(Action::Quit), &["Escape"], &[]),
     (
         "fullscreen",
@@ -342,12 +331,15 @@ pub struct Bindings {
 
 impl Bindings {
     pub fn new(cfg: &Config) -> Bindings {
-        let mut keys = Vec::new();
-        let mut pads = Vec::new();
+        // A binding the user wrote must beat a default of another control (Q is the default L
+        // button, but an old `key.slow_mo = Q` still has to work), so the two kinds are kept apart
+        // and the user's come first (`key` and `pad` return the first match).
+        let (mut keys, mut default_keys_out) = (Vec::new(), Vec::new());
+        let (mut pads, mut default_pads_out) = (Vec::new(), Vec::new());
         for &(name, target, default_keys, default_pads) in CONTROLS {
             match cfg.key_overrides.iter().find(|o| o.0 == name) {
                 Some((_, list)) => keys.extend(list.iter().map(|k| (*k, target))),
-                None => keys.extend(
+                None => default_keys_out.extend(
                     default_keys
                         .iter()
                         .filter_map(|k| Keycode::from_name(k))
@@ -367,12 +359,14 @@ impl Bindings {
                             (_, _, p) => p,
                         };
                         if let Ok(p) = parse_pad(p) {
-                            pads.push((p, target));
+                            default_pads_out.push((p, target));
                         }
                     }
                 }
             }
         }
+        keys.extend(default_keys_out);
+        pads.extend(default_pads_out);
         Bindings { keys, pads }
     }
 
@@ -570,12 +564,9 @@ scale = 4"
     #[test]
     fn default_bindings_resolve_and_all_default_names_are_valid() {
         let b = Bindings::new(&Config::default());
-        assert_eq!(b.key(Keycode::Z), Some(Target::Button(Buttons::B)));
-        assert_eq!(b.key(Keycode::X), Some(Target::Button(Buttons::A)));
-        assert_eq!(
-            b.key(Keycode::RShift),
-            Some(Target::Button(Buttons::SELECT))
-        );
+        assert_eq!(b.key(Keycode::Z), Some(Target::Button(Pad::B)));
+        assert_eq!(b.key(Keycode::X), Some(Target::Button(Pad::A)));
+        assert_eq!(b.key(Keycode::RShift), Some(Target::Button(Pad::SELECT)));
         assert_eq!(b.key(Keycode::Escape), Some(Target::Action(Action::Quit)));
         assert_eq!(b.key(Keycode::S), Some(Target::Action(Action::SlowMo)));
         // Every built-in name must parse, or the default would silently vanish.
@@ -587,15 +578,15 @@ scale = 4"
     #[test]
     fn swap_ab_trades_the_face_button_defaults() {
         let plain = Bindings::new(&Config::default());
-        assert_eq!(plain.pad(Button::B), Some(Target::Button(Buttons::B)));
-        assert_eq!(plain.pad(Button::A), Some(Target::Button(Buttons::A)));
+        assert_eq!(plain.pad(Button::B), Some(Target::Button(Pad::B)));
+        assert_eq!(plain.pad(Button::A), Some(Target::Button(Pad::A)));
         let swapped_cfg = Config {
             swap_ab: true,
             ..Config::default()
         };
         let swapped = Bindings::new(&swapped_cfg);
-        assert_eq!(swapped.pad(Button::B), Some(Target::Button(Buttons::A)));
-        assert_eq!(swapped.pad(Button::A), Some(Target::Button(Buttons::B)));
+        assert_eq!(swapped.pad(Button::B), Some(Target::Button(Pad::A)));
+        assert_eq!(swapped.pad(Button::A), Some(Target::Button(Pad::B)));
     }
 
     #[test]
@@ -637,6 +628,40 @@ pad.slow_mo = rightshoulder
             "triggers are not supported"
         );
         assert!(Config::parse("pad.pause = x").is_ok());
+    }
+
+    #[test]
+    fn l_and_r_have_default_bindings_and_can_be_rebound() {
+        let b = Bindings::new(&Config::default());
+        assert_eq!(b.key(Keycode::Q), Some(Target::Button(Pad::L)));
+        assert_eq!(b.key(Keycode::W), Some(Target::Button(Pad::R)));
+        assert_eq!(b.pad(Button::LeftShoulder), Some(Target::Button(Pad::L)));
+        assert_eq!(b.pad(Button::RightShoulder), Some(Target::Button(Pad::R)));
+        let c = Config::parse(
+            "key.l = A
+pad.r = x",
+        )
+        .unwrap();
+        let b = Bindings::new(&c);
+        assert_eq!(b.key(Keycode::A), Some(Target::Button(Pad::L)));
+        assert_eq!(b.key(Keycode::Q), None, "the default is replaced");
+        assert_eq!(b.pad(Button::X), Some(Target::Button(Pad::R)));
+    }
+
+    #[test]
+    fn a_users_binding_beats_a_default_of_another_control() {
+        // Q and the right shoulder are default L/R, but an older config used them for slow motion.
+        let c = Config::parse(
+            "key.slow_mo = Q
+pad.slow_mo = rightshoulder",
+        )
+        .unwrap();
+        let b = Bindings::new(&c);
+        assert_eq!(b.key(Keycode::Q), Some(Target::Action(Action::SlowMo)));
+        assert_eq!(
+            b.pad(Button::RightShoulder),
+            Some(Target::Action(Action::SlowMo))
+        );
     }
 
     #[test]

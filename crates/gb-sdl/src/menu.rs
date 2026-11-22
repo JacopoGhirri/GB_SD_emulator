@@ -4,7 +4,6 @@
 
 use std::path::PathBuf;
 
-use gb_core::{SCREEN_HEIGHT, SCREEN_WIDTH};
 use sdl2::controller::{Axis, Button};
 use sdl2::event::Event;
 use sdl2::keyboard::Keycode;
@@ -20,8 +19,8 @@ const FG: u32 = 0x00E0_F8D0;
 const DIM: u32 = 0x0088_C070;
 const BAR: u32 = 0x0034_6856;
 
-const W: usize = SCREEN_WIDTH;
-const H: usize = SCREEN_HEIGHT;
+const W: usize = crate::console::MENU_SIZE.0;
+const H: usize = crate::console::MENU_SIZE.1;
 const LIST_TOP: i32 = 16;
 const ROW_H: i32 = 9;
 /// Rows visible at once.
@@ -246,6 +245,8 @@ pub fn run(fe: &mut Frontend, menu: &mut Menu) -> Result<Choice, String> {
     let (mut key_up, mut key_down, mut pad_up, mut pad_down, mut stick) =
         (false, false, false, false, 0i32);
     fe.reset_title();
+    // The list is a 160x144 picture whatever console the last game was for.
+    fe.set_picture_size((W, H))?;
     loop {
         let events: Vec<Event> = fe.events.poll_iter().collect();
         for event in events {

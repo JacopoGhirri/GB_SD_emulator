@@ -9,7 +9,7 @@
 
 use std::time::{Duration, Instant};
 
-use gb_core::GameBoy;
+use crate::console::Console;
 use sdl2::audio::{AudioQueue, AudioSpecDesired};
 use sdl2::AudioSubsystem;
 
@@ -103,9 +103,9 @@ impl Audio {
 
     /// Hand one emulated frame of audio to the device, then block until the queue is back at
     /// the target fill level. This is the frame pacing.
-    pub fn push_and_wait(&mut self, gb: &mut GameBoy, scratch: &mut Vec<f32>) {
+    pub fn push_and_wait(&mut self, console: &mut dyn Console, scratch: &mut Vec<f32>) {
         scratch.clear();
-        gb.drain_audio(scratch);
+        console.drain_audio(scratch);
         for s in scratch.iter_mut() {
             *s *= self.volume;
         }
@@ -135,9 +135,9 @@ impl Audio {
     }
 
     /// Slow motion or pause: throw the audio away and empty the queue so it does not play late.
-    pub fn discard(&mut self, gb: &mut GameBoy, scratch: &mut Vec<f32>) {
+    pub fn discard(&mut self, console: &mut dyn Console, scratch: &mut Vec<f32>) {
         scratch.clear();
-        gb.drain_audio(scratch);
+        console.drain_audio(scratch);
         self.queue.clear();
     }
 
