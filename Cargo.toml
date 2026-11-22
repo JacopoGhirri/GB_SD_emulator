@@ -4,6 +4,8 @@ members = [
     "crates/gb-core",
     "crates/gb-cli",
     "crates/gb-sdl",
+    "crates/gba-core",
+    "crates/gba-cli",
 ]
 
 [workspace.package]

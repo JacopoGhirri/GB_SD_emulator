@@ -84,13 +84,15 @@ the totals in `docs/log/gba-00.md`; these are the numbers no later phase may low
 - Game Boy test ROMs and these live side by side: scripts and test names must not collide (`gba-` prefixes).
 
 ## Gate (definition of done)
-- [ ] `cargo build/fmt/clippy/test --workspace` clean; **Game Boy totals unchanged** (record before and after).
-- [ ] `scripts/fetch_gba_test_roms.sh` run twice (second run a no-op); failure paths exercised; hashes recorded.
-- [ ] `gba-cli run tests/roms/gba/jsmolka/arm/arm.gba` prints the header and exits 0; unsupported options exit 2.
-- [ ] REFERENCES.md has, per suite, the pass/fail convention **quoted from the source**, and the decision on how G2
+- [x] `cargo build/fmt/clippy/test --workspace` clean; **Game Boy totals unchanged** (record before and after).
+- [x] `scripts/fetch_gba_test_roms.sh` run twice (second run a no-op); failure paths exercised; hashes recorded.
+- [x] `gba-cli run tests/roms/gba/jsmolka/arm/arm.gba` prints the header and exits 0; unsupported options exit 2.
+- [x] REFERENCES.md has, per suite, the pass/fail convention **quoted from the source**, and the decision on how G2
       gets its verdict.
-- [ ] CI configuration updated (the owner observes the first remote run; you cannot).
-- [ ] README line, `docs/log/gba-00.md`, `PROGRESS.md` updated; this checklist ticked; local tag `gba-phase-0-done`.
+- [x] CI configuration updated (the owner observes the first remote run; you cannot: still pending).
+- [x] README line, `docs/log/gba-00.md`, `PROGRESS.md` updated; this checklist ticked; local tag `gba-phase-0-done`.
 
 ## Out of scope
 Any CPU, memory map, PPU or audio behaviour. No frontend changes (phase G1).
+
+Evidence: `docs/log/gba-00.md`.

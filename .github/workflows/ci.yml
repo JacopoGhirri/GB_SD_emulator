@@ -40,12 +40,17 @@ jobs:
       - name: Fetch Doctor logs
         run: bash scripts/fetch_doctor_logs.sh
 
+      # GBA test ROMs (jsmolka MIT; FuzzARM GPL-3.0 is downloaded for the job only, never stored).
+      - name: Fetch GBA test ROMs
+        run: bash scripts/fetch_gba_test_roms.sh
+
       # In CI a missing ROM bundle must fail the job instead of letting every ROM test
       # skip and the run look green.
       - name: Check the test ROMs are really there
         run: |
           test -d tests/roms/game-boy-test-roms-v7.0 || { echo "test ROM bundle missing"; exit 1; }
           test -d tests/roms/gameboy-doctor || { echo "Doctor logs missing"; exit 1; }
+          test -f tests/roms/gba/jsmolka/arm/arm.gba || { echo "GBA test ROMs missing"; exit 1; }
 
       # Runs `cargo test --workspace` and prints the scoreboard (suite, passed, failed,
       # skipped); exits non-zero if any test fails. Tests that need the owner's own game

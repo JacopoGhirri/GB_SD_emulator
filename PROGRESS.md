@@ -1,6 +1,6 @@
 # PROGRESS — Game Boy Advance support
 
-**Current phase:** G0 Bootstrap (not started). **Last updated:** 2026-11-22.
+**Current phase:** G1 Frontend (G0 done, tag `gba-phase-0-done`). **Last updated:** 2026-11-22.
 
 This file is the *current status page*: keep it under about 150 lines. Real command output and long evidence go in
 `docs/log/gba-NN.md` (one file per phase, you create it); this file only summarises and points there. The finished
@@ -9,8 +9,9 @@ Game Boy project's full log (678 lines) is archived at `docs/archive/gb_markdown
 ## Where things stand (read this first)
 - **The Game Boy / Game Boy Color emulator is finished and released** (git tag `game_boy_emulator_released`, commit
   `5bc29e2`). Baseline the GBA work must never lower: `scripts/run_all_tests.sh` -> 337 passed, 0 failed, 1
-  deliberate skip (WSL, 2026-11-17). Re-measure it in phase G0 and record the numbers in `docs/log/gba-00.md`.
-- **GBA work has a plan and no code yet.** Instructions: `CLAUDE.md`, then the current phase file in
+  deliberate skip (WSL, 2026-11-17). Re-measured in G0: unchanged, plus 29 new GBA tests (366 passed, 0 failed, 2 deliberate skips).
+- **GBA work: skeleton only (G0).** `gba-core` has the cartridge header/backup parser and placeholder API;
+  `gba-cli run <rom>` prints the header; nothing is emulated. Instructions: `CLAUDE.md`, then the current phase file in
   `docs/phases/`. Phase index is in `CLAUDE.md` section 11.
 - **Checks:** `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`,
   `scripts/run_all_tests.sh`, `scripts/check_docs.sh`. Build and test in WSL:
@@ -19,7 +20,7 @@ Game Boy project's full log (678 lines) is archived at `docs/archive/gb_markdown
   tags are local until the owner says to push (CLAUDE.md section 7, rule 9).
 
 ## Status by phase
-- [ ] G0 Bootstrap: scope switch, `gba-core`/`gba-cli` skeleton, pinned test ROMs, harness, CI
+- [x] G0 Bootstrap (evidence: `docs/log/gba-00.md`; first remote CI run pending, owner): scope switch, `gba-core`/`gba-cli` skeleton, pinned test ROMs, harness, CI
 - [ ] G1 Frontend: `Console` abstraction, Game Boy only, zero behaviour change
 - [ ] G2 CPU: ARM7TDMI, ARM + Thumb, cycle-accounted
 - [ ] G3 Memory map, I/O, interrupts, timers, wait states
@@ -43,9 +44,18 @@ Change one only with a dated note here saying why.
 - **Timing: cycle-accounted bus with an event horizon** (CLAUDE.md 4.2); scanline PPU that draws each line at the
   start of HBlank; no prefetch buffer or memory contention until G12 decides.
 - **Test oracles:** jsmolka `gba-tests` (MIT, pinned to commit `a7113b67...`), FuzzARM (GPL-3.0, local use only,
-  pinned `a675329c...`), optional mGBA suite, hand-assembled mini ROMs. Pins are *to be confirmed* in G0.
+  pinned `a675329c...`), optional mGBA suite, hand-assembled mini ROMs. Pins confirmed with `git ls-remote` in G0 (2026-11-22); per-file SHA-256 in `scripts/fetch_gba_test_roms.sh`.
 - **RTC (G10):** only if an owner game needs it; sidecar `.rtc` offset file; the core never reads a clock.
 - **Non-goals:** link cable, rewind, fast-forward, solar/gyro/tilt/rumble, debugger GUI, shaders, per-game hacks.
+- **G0 findings (2026-11-22, from the ROM sources; details in `docs/REFERENCES.md`):**
+  - **G2 verdict = a register, no `TEST-ONLY` renderer.** jsmolka `arm`/`memory`/`bios`/`save` keep the failed test
+    number in **r12** (0 = all passed), `thumb` in **r7**; the value survives in the final `idle: b idle` loop.
+    The loop is reached only after `m_vsync` (needs `DISPSTAT` VBlank toggling) and the on-screen text; G2 stops at
+    the idle loop, not at an instruction count, because 0 also means "not failed yet".
+  - **G4:** `bios.gba` reads BIOS memory at address 0 and expects the last-fetched BIOS opcode (open bus);
+    the HLE BIOS must model it.
+  - **G5:** the save ROMs fake their ID strings without version digits (`SRAM_V  `, `FLASH_V `, `FLASH1M_V   `), so
+    `detect_backup` requires no digits (4-byte alignment is the false-positive guard; alignment is unverified).
 - **Serialisation per component** in the phase that creates it; G11 hardens and tests it.
 
 ## Owner inputs
@@ -60,6 +70,5 @@ Change one only with a dated note here saying why.
 - Known Game Boy accuracy failures are listed in `docs/ACCURACY.md`; they are not GBA work.
 
 ## Next (resume here)
-1. Read `CLAUDE.md` and `docs/phases/gba-00-bootstrap.md`.
-2. Run the Game Boy test suite in WSL and record the baseline in `docs/log/gba-00.md`.
-3. Work through G0 task 1 (read the test-ROM sources), then tasks 2-10.
+1. Finish the G0 gate (`docs/phases/gba-00-bootstrap.md`), tag `gba-phase-0-done`.
+2. Then read `docs/phases/gba-01-frontend-console.md`.

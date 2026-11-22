@@ -1,0 +1,18 @@
+[package]
+name = "gba-cli"
+description = "Headless GBA runner for tests, traces, screenshots and WAV dumps."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "gba-cli"
+path = "src/main.rs"
+
+[dependencies]
+gba-core = { path = "../gba-core" }
+# clap: argument parsing for the CLI, same version as gb-cli (CLAUDE.md section 2).
+clap = { version = "4", features = ["derive"] }
+# png: writing screenshots and reading reference images for --compare, same version as gb-cli.
+png = "0.17"

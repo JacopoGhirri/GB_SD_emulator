@@ -17,6 +17,8 @@ tests/roms/
 
 # Save files and debug dumps
 *.sav
+# GBA ROMs: never commit (CLAUDE.md section 10); test ROMs live in tests/roms/ anyway
+*.gba
 # Frontend save-state slots (<rom>.stateN)
 *.state[1-9]
 *.ppm

@@ -51,3 +51,63 @@ Other sources (not used yet): `retrio/gb-test-roms`, `Gekkio/mooneye-test-suite`
   RAM size 0x149, header checksum 0x14D.
 - Owner cart types: owner GB ROMs 1/2 = MBC3+RAM+BATTERY (0x13); owner GB ROM 3 = MBC5+RAM+BATTERY (0x1B);
   Owner GBC ROMs 1/3/2 = MBC3+TIMER+RAM+BATTERY (0x10). Confirm from the header, do not hardcode.
+
+---
+
+# Game Boy Advance
+
+Added in phase G0. Everything above this line is about the Game Boy; the GBA sources are below. Reachability of every
+URL was checked on 2026-11-22.
+
+## Hardware documentation (read in this order when you reach each phase)
+1. **GBATEK** (the canonical reference): https://problemkaputt.de/gbatek.htm . The `gbadev.net/gbatek.html` URL is a
+   404, do not use it. Reading order: ARM CPU, memory map, LCD, sound, DMA, timers, interrupts, BIOS functions,
+   cartridge (header, backup media, GPIO/RTC).
+2. **gbadev.net resources**: https://gbadev.net/resources : CowBite spec, "The Audio Advance"
+   (belogic.com/gba, audio hardware docs and basic test ROMs), TONC.
+
+## Reference emulators (study behaviour, never copy code)
+mGBA (MPL-2.0), NanoBoyAdvance, no$gba. Last resort after GBATEK and the test ROMs (CLAUDE.md section 7, rule 5).
+
+## Test suites (fetched by `scripts/fetch_gba_test_roms.sh`, per-file SHA-256 in the script)
+| Suite | Licence | Pin | Local path |
+|---|---|---|---|
+| `jsmolka/gba-tests` | MIT | `a7113b67e63f83a9b321696ddd7042ccfad6c881` | `tests/roms/gba/jsmolka/` |
+| `DenSinH/FuzzARM` | GPL-3.0, **local use only, never commit or redistribute** | `a675329cd57da48e3e406216ba2d79dd7e09ee20` | `tests/roms/gba/fuzzarm/` |
+| mGBA `suite` | MIT | not fetched; needs devkitARM (decided in G12) | n/a |
+| `nba-emu/hw-test` | not yet checked | not fetched; look in phase G12 | n/a |
+
+Both pins were confirmed with `git ls-remote` on 2026-11-22 (they matched the plan). Hashes are trust-on-first-use,
+computed on 2026-11-22.
+
+## How each jsmolka suite reports (read from the `.asm` sources, 2026-11-22)
+All jsmolka ROMs share `lib/macros.inc`. A test ROM keeps the **number of the first failed test in one register**
+and jumps to `eval`; zero means every test passed. `eval` then calls `m_vsync`, then `m_test_eval reg`, which
+**draws text** in mode 4 (needs a PPU and `DISPSTAT` VBlank flag) and, on failure, uses `swi 0x60000` (Div) to split
+the number into digits. After drawing it falls into `idle: b idle`. The macro saves and restores r0-r12 around itself
+(`stmfd sp!, {r0-r12}` ... `ldmfd sp!, {r0-r12}`), so **the verdict register still holds the test number in the idle
+loop**. Quoted from `lib/macros.inc`: `movs r12, reg` / `beq .passed` / `bne .failed`, strings "All tests passed" and
+"Failed test NNN".
+
+| Suite | Verdict register | Tests | Hardware touched before the verdict | BIOS needed? |
+|---|---|---|---|---|
+| `arm/arm.gba` | **r12** (`mov r12, 0` at start, `m_half r12, test` on failure) | 1-5xx in sections conditions 1, branches 50, flags 100, shifts 150, data processing 200, PSR transfer 250, multiply 300, single transfer 350, halfword 400, swap 450, block transfer 500 | `eval` only: VBlank polling on `DISPSTAT`, text drawing (VRAM/palette/DMA-free), `swi 0x60000` on failure | no (only the failure path calls SWI 6) |
+| `thumb/thumb.gba` | **r7** (`mov r7, test` on failure; Thumb entered with `bx` from ARM) | logical, shifts, arithmetic, branches, memory | same as arm | no |
+| `memory/memory.gba` | **r12** | `mirrors.asm`, `video_strb.asm` (mirroring of EWRAM/IWRAM/palette/VRAM/OAM, byte writes to VRAM) | same | no |
+| `bios/bios.gba` | **r12**, tests 1-4 | 1: `ldr [0]` must equal `0xE129F000`; 2: after `swi 0x80000` (sqrt) `[0]` must equal `0xE3A02004`; 3: VBlank IRQ with ISR vector at `0x03007FFC`, the ISR reads `[0]` and expects `0xE25EF004` in IWRAM; 4: `[0]` must equal `0xE55EC002` after the IRQ ("BIOS read returns 0x13C+8 after IRQ") | VBlank IRQ (`DISPSTAT`, `IE`, `IME`, `IF`), IRQ vector through `0x03007FFC`, SWI | **Behaviour of reads from BIOS memory**: the value returned depends on the last BIOS opcode fetched. An HLE BIOS has to model that open-bus value. Decision for G4 |
+| `save/none.gba` | **r12** | 1-2: reading SRAM space with no backup returns `0xFF` | same | no |
+| `save/sram.gba`, `flash64.gba`, `flash128.gba` | **r12** | uninitialised read `0xFF`, mirrors, half/word loads, flash command sequences (`0xAA`/`0x55` at `0x0E005555`/`0x0E002AAA`, `0xA0` write, etc.) | backup detected from the **fake ID string embedded in the ROM**: `SRAM_V  `, `FLASH_V `, `FLASH1M_V   ` (**no version digits, space padded**) | no |
+| `ppu/hello.gba` | none (screen only) | draws "Hello world!" with the text library in mode 4 | VBlank wait, VRAM/palette writes | no |
+| `ppu/stripes.gba`, `shades.gba` | none (screen only) | mode 0, BG0, two colours / 16 shades | DISPCNT, BG0CNT, palette, VRAM | no |
+| `nes/nes.gba` | none | an NES emulator in a ROM; sources not fetched (only the `.gba`) | not read | not read |
+
+### Decisions taken in G0 from the above
+- **G2 gets its verdict from the register, no `TEST-ONLY` mode-4 renderer is needed.** `gba-cli --expect-reg r12=0`
+  (r7 for `thumb`) after enough instructions or frames (the idle loop is reached only after `m_vsync`, so G2 either
+  needs a minimal `DISPSTAT` VBlank toggle, or stops when PC reaches `idle`: decide in G2; a run that stops *before*
+  `eval` has the number of the failed test already in the register, `0` also means "not failed yet", so the harness
+  must stop at the idle loop, not at an instruction count).
+- **`bios.gba` needs BIOS open-bus emulation** (the last-fetched-BIOS-opcode value): G4 must provide it in HLE mode.
+- **Backup detection must not require version digits** (the task text suggested a "followed by digits" guard; the
+  ROMs themselves fake the string as `SRAM_V  `). The false-positive guard is word alignment of the ID string
+  (unverified in GBATEK, check in G5) plus the exact prefix list. Recorded here because it deviates from the phase file.
