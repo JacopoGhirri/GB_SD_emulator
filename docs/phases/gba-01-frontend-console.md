@@ -70,14 +70,16 @@ save-RAM functions; `files.rs` calls `save_state` / `load_state`; `config.rs` an
 - A Game Boy game reached through the new path must pace identically (audio-driven when audio exists).
 
 ## Gate (definition of done)
-- [ ] `scripts/run_all_tests.sh`: **identical totals to G0's recorded baseline** apart from the new `gb-sdl` unit
+- [x] `scripts/run_all_tests.sh`: **identical totals to G0's recorded baseline** apart from the new `gb-sdl` unit
       tests (list them), 0 failed, same single skip. `gb_local` hashes still match (run where the ROMs are).
-- [ ] Headless smoke: `SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy gb-sdl <gb rom> --frames 600` runs with 0
+- [x] Headless smoke: `SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy gb-sdl <gb rom> --frames 600` runs with 0
       underruns, same as before (log both runs).
-- [ ] `scripts/package_deck.sh` still produces a package with the same file list; `check_docs.sh` passes.
-- [ ] Owner (desktop is enough, 5 minutes): launch a Game Boy game from the list, play, save, return to the list.
+- [x] `scripts/package_deck.sh` still produces a package with the same file list; `check_docs.sh` passes.
+- [x] Owner (desktop is enough, 5 minutes): launch a Game Boy game from the list, play, save, return to the list.
       **Owner-reported**, logged as such. (The Deck check happens with the GBA package in G8.)
-- [ ] Docs updated, checklist ticked, local tag `gba-phase-1-done`.
+- [x] Docs updated, checklist ticked, local tag `gba-phase-1-done`.
+
+Gate met 2026-11-27; evidence in `docs/log/gba-01.md` (owner check is owner-reported).
 
 ## Out of scope
 Anything GBA-specific beyond the trait and `Pad`. Audio pacing changes. New features.

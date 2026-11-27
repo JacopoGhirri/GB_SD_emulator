@@ -1,6 +1,6 @@
 # PROGRESS — Game Boy Advance support
 
-**Current phase:** G1 Frontend, gate nearly met (owner desktop check pending; G0 done, tag `gba-phase-0-done`). **Last updated:** 2026-11-22.
+**Current phase:** G2 CPU (G1 done, tag `gba-phase-1-done`). **Last updated:** 2026-11-27.
 
 This file is the *current status page*: keep it under about 150 lines. Real command output and long evidence go in
 `docs/log/gba-NN.md` (one file per phase, you create it); this file only summarises and points there. The finished
@@ -21,7 +21,7 @@ Game Boy project's full log (678 lines) is archived at `docs/archive/gb_markdown
 
 ## Status by phase
 - [x] G0 Bootstrap (evidence: `docs/log/gba-00.md`; first remote CI run pending, owner): scope switch, `gba-core`/`gba-cli` skeleton, pinned test ROMs, harness, CI
-- [ ] G1 Frontend (evidence: `docs/log/gba-01.md`; owner desktop check pending): `Console` abstraction, Game Boy only, zero behaviour change
+- [x] G1 Frontend (evidence: `docs/log/gba-01.md`; owner desktop check owner-reported 2026-11-27): `Console` abstraction, Game Boy only, zero behaviour change
 - [ ] G2 CPU: ARM7TDMI, ARM + Thumb, cycle-accounted
 - [ ] G3 Memory map, I/O, interrupts, timers, wait states
 - [ ] G4 DMA and the HLE BIOS
@@ -70,5 +70,4 @@ Change one only with a dated note here saying why.
 - Known Game Boy accuracy failures are listed in `docs/ACCURACY.md`; they are not GBA work.
 
 ## Next (resume here)
-1. Owner: 5-minute desktop check of a Game Boy game (list, play, save, back to list); then tick the G1 gate, tag `gba-phase-1-done`.
-2. Then read `docs/phases/gba-02-cpu.md`.
+1. Read `docs/phases/gba-02-cpu.md` and start G2.

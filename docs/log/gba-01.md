@@ -59,3 +59,14 @@ Also: `gb-sdl owner_gba_2.gba --frames 5` -> `error: cannot load ...: Game Boy A
 - Windowed resize (`set_picture_size` with a changed size) cannot happen until G8 (only 160x144 exists); untested by
   construction. Test in G8 on desktop.
 - Owner desktop check (list -> play -> save -> list): pending, to be recorded here as owner-reported.
+
+## Owner desktop check (WSLg, owner-reported 2026-11-27)
+Package from `scripts/package_deck.sh`, owner GB ROM 1 copied into `release/gb-sdl-deck/games/`, launched from the list.
+- Game list: opened the game with Enter. X / Z do nothing in the list; that is unchanged since the Game Boy release
+  (`menu.rs` only takes Enter/Space, Esc, arrows; pad A/Start, B/Back). Not a regression; possible future tweak.
+- In-game controls work. Save, quit, relaunch, Continue works.
+- Audio: owner first reported distortion, hiccups and overlapping music in the professor intro. Investigated: gb-core is
+  untouched (audio determinism test passes) and an A/B in WSL with real WSLg audio (old `b998c7c` vs new, 2 x 30 s
+  each, muted) gave identical pacing (old 1381/2131/2400, new 1389/2130/2400 min/avg/max, 0 underruns, 0 overflows
+  in all four runs). Most likely a second instance still running. **Owner withdrew the issue ("probably my bad,
+  strike that").** Not counted as a G1 failure.
