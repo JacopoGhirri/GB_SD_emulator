@@ -1,11 +1,13 @@
 //! Headless GBA runner: loads a ROM, prints its header and runs it with checks.
 //! All file and terminal I/O lives here; `gba-core` never touches the filesystem.
 //!
-//! Phase G2: `--frames`, `--max-instructions`, `--trace` and `--expect-reg` work. Every option
+//! Phase G2: `--frames`, `--max-instructions`, `--trace` and `--expect-reg` work; phase G5 adds
+//! `--save` (load the battery backup before the run, write it atomically after). Every option
 //! that needs a later phase exits with code 2 and a message naming that phase. The CLI never
 //! prints made-up results.
 
 mod image;
+mod save;
 mod wav;
 
 use std::fs::File;
@@ -100,9 +102,8 @@ struct RunArgs {
 /// The first requested option that needs emulation, with the phase that will provide it.
 /// Pure so it can be unit-tested; `None` means the request is just "print the header".
 fn first_unsupported(args: &RunArgs) -> Option<(&'static str, &'static str)> {
-    let checks: [(bool, &str, &str); 8] = [
+    let checks: [(bool, &str, &str); 7] = [
         (args.bios.is_some(), "--bios", "G4"),
-        (args.save.is_some(), "--save", "G5"),
         (args.screenshot.is_some(), "--screenshot", "G6"),
         (args.compare.is_some(), "--compare", "G6"),
         (!args.screenshot_at.is_empty(), "--screenshot-at", "G6"),
@@ -269,16 +270,68 @@ fn run(args: RunArgs) -> ExitCode {
     for warning in gba.take_warnings() {
         println!("warning: {warning}");
     }
+    if let Some(path) = &args.save {
+        if let Err(e) = load_save(&mut gba, path) {
+            eprintln!("{e}");
+            return ExitCode::from(EXIT_FAILED);
+        }
+    }
     if args.frames.is_none() && args.max_instructions.is_none() {
         return ExitCode::from(EXIT_OK);
     }
-    match emulate(&mut gba, &args, check.as_ref()) {
-        Ok(code) => ExitCode::from(code),
+    let code = match emulate(&mut gba, &args, check.as_ref()) {
+        Ok(code) => code,
         Err(e) => {
             eprintln!("{e}");
-            ExitCode::from(EXIT_FAILED)
+            EXIT_FAILED
+        }
+    };
+    for warning in gba.take_warnings() {
+        println!("warning: {warning}");
+    }
+    if let Some(path) = &args.save {
+        if let Err(e) = store_save(&gba, path) {
+            eprintln!("{e}");
+            return ExitCode::from(EXIT_FAILED);
         }
     }
+    ExitCode::from(code)
+}
+
+/// Load `path` into the backup if it exists. A file of the wrong size is an error and is left
+/// untouched (it is never overwritten by the run).
+fn load_save(gba: &mut Gba, path: &std::path::Path) -> Result<(), String> {
+    let data = match std::fs::read(path) {
+        Ok(d) => d,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            println!("Save:         {} (new)", path.display());
+            return Ok(());
+        }
+        Err(e) => return Err(format!("cannot read {}: {e}", path.display())),
+    };
+    gba.load_save_data(&data)
+        .map_err(|e| format!("{}: {e}", path.display()))?;
+    println!(
+        "Save:         loaded {} bytes from {}",
+        data.len(),
+        path.display()
+    );
+    Ok(())
+}
+
+/// Write the backup atomically; nothing is written when there is nothing to save.
+fn store_save(gba: &Gba, path: &std::path::Path) -> Result<(), String> {
+    let Some(data) = gba.save_data() else {
+        println!("Save:         nothing to save (no backup chip, or EEPROM never accessed)");
+        return Ok(());
+    };
+    save::write_atomic(path, &data).map_err(|e| format!("cannot write {}: {e}", path.display()))?;
+    println!(
+        "Save:         wrote {} bytes to {}",
+        data.len(),
+        path.display()
+    );
+    Ok(())
 }
 
 fn main() -> ExitCode {
@@ -313,6 +366,7 @@ mod tests {
             "r12=0",
         ]);
         assert_eq!(first_unsupported(&g2), None);
+        assert_eq!(first_unsupported(&args(&["--save", "s.sav"])), None);
     }
 
     #[test]
@@ -339,9 +393,8 @@ mod tests {
 
     #[test]
     fn every_emulation_option_is_reported_with_its_phase() {
-        let cases: [(&[&str], &str, &str); 8] = [
+        let cases: [(&[&str], &str, &str); 7] = [
             (&["--bios", "b.bin"], "--bios", "G4"),
-            (&["--save", "s.sav"], "--save", "G5"),
             (&["--screenshot", "o.png"], "--screenshot", "G6"),
             (&["--compare", "r.png"], "--compare", "G6"),
             (&["--screenshot-at", "1,2"], "--screenshot-at", "G6"),
