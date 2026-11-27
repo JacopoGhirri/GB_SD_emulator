@@ -244,7 +244,12 @@ pub struct Bus {
     /// Cycle of the next scheduled event (see the module comment).
     next_event: u64,
     warnings: Vec<String>,
+    /// Keys of the one-time warnings already given (diagnostics only, not machine state).
+    warned: Vec<String>,
     stop_warned: bool,
+    /// SWIs are served in Rust (`bios::hle_swi`) instead of running the image's vector.
+    /// Configuration, not machine state: `Gba::new` sets it from `Bios`.
+    hle_bios: bool,
     /// TEST-ONLY: the slow reference mode of the horizon-equivalence test (`tick` advances one
     /// cycle at a time and these per-cycle timers replace the lazy ones).
     #[cfg(test)]
@@ -280,14 +285,16 @@ impl Bus {
             dma: Dma::new(),
             power: Power::Running,
             open_bus: 0,
-            // STAND-IN(phase 4): the HLE boot never executes BIOS code, so the latch starts at
-            // 0; GBATEK says the real value is the opcode at [0xDC+8] (jsmolka bios.gba checks).
+            // Set to the documented after-boot value by `bios::set_boot_latch` once the CPU has
+            // jumped to the cartridge (GBATEK: the opcode at [0xDC+8]).
             bios_latch: 0,
             pc_in_bios: false,
             cycles: 0,
             next_event: u64::MAX,
             warnings: Vec::new(),
+            warned: Vec::new(),
             stop_warned: false,
+            hle_bios: true,
             #[cfg(test)]
             reference: None,
         }
@@ -333,6 +340,50 @@ impl Bus {
 
     pub fn take_warnings(&mut self) -> Vec<String> {
         std::mem::take(&mut self.warnings)
+    }
+
+    /// Queue `message` for `take_warnings` the first time `key` is seen.
+    pub(crate) fn warn_once(&mut self, key: &str, message: String) {
+        if !self.warned.iter().any(|k| k == key) {
+            self.warned.push(key.to_string());
+            self.warnings.push(message);
+        }
+    }
+
+    /// True when SWIs are served by the high-level BIOS.
+    pub fn hle_bios(&self) -> bool {
+        self.hle_bios
+    }
+
+    pub(crate) fn set_hle_bios(&mut self, on: bool) {
+        self.hle_bios = on;
+    }
+
+    /// A word of the mapped BIOS image, ignoring read protection (for the boot latch).
+    pub(crate) fn bios_word(&self, addr: u32) -> u32 {
+        let a = (addr as usize & (BIOS_SIZE - 1)) & !3;
+        u32::from_le_bytes([
+            self.bios[a],
+            self.bios[a + 1],
+            self.bios[a + 2],
+            self.bios[a + 3],
+        ])
+    }
+
+    pub(crate) fn set_bios_latch(&mut self, value: u32) {
+        self.bios_latch = value;
+    }
+
+    /// Zero `len` bytes of memory from `start` with untimed halfword stores (RegisterRamReset).
+    pub(crate) fn clear_memory(&mut self, start: u32, len: u32) {
+        for off in (0..len).step_by(2) {
+            self.store16(start.wrapping_add(off), 0, 0xFFFF);
+        }
+    }
+
+    /// An untimed halfword write to I/O offset `off` through the normal register logic.
+    pub(crate) fn io_reset_write(&mut self, off: u32, value: u16) {
+        self.io_write16(off, value, 0xFFFF);
     }
 
     /// Advance the whole system (see the event-horizon invariants in the module comment).

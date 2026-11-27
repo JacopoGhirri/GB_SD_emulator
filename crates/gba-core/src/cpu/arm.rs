@@ -71,7 +71,9 @@ impl Cpu {
             0b110 => self.undefined(bus), // coprocessor transfers: no coprocessor on the GBA
             _ => {
                 if bit(op, 24) {
-                    self.swi(bus);
+                    // GBATEK "How BIOS Processes SWIs": in ARM state only the upper 8 bits of
+                    // the 24-bit comment field select the function.
+                    self.swi(bus, (op >> 16) as u8);
                 } else {
                     self.undefined(bus); // CDP / MRC / MCR
                 }

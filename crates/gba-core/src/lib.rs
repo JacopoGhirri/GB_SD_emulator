@@ -1,8 +1,9 @@
 //! Game Boy Advance emulator core. std only: no I/O, no threads, no globals, no `unsafe`.
 //!
 //! Public API of CLAUDE.md section 4.1. The ARM7TDMI CPU (phase G2) runs on a cycle-accounted
-//! bus with the real memory map, I/O registers, interrupts, timers, keypad and HALT (phase G3);
-//! every `STAND-IN(phase N)` is replaced by the phase named in its tag.
+//! bus with the real memory map, I/O registers, interrupts, timers, keypad and HALT (phase G3),
+//! the four DMA channels and the high-level BIOS (SWI services in Rust, phase G4); every
+//! `STAND-IN(phase N)` is replaced by the phase named in its tag.
 
 mod bios;
 pub mod bus;
@@ -127,15 +128,29 @@ impl Gba {
         if cart.backup_type() == BackupType::None {
             warnings.push("no backup ID string found in the ROM: saving is disabled".into());
         }
-        if let Bios::Image(_) = cfg.bios {
-            // STAND-IN(phase 4): running a real BIOS image arrives with the BIOS phase.
-            warnings.push("BIOS images are not supported yet: using the built-in BIOS".into());
-        }
-        let mut bus = Bus::new(cart, bios::hle_image());
+        // A user-supplied BIOS image runs for real: SWIs, IRQs and undefined instructions go
+        // through its own vectors. The machine still starts in the post-BIOS state (the boot
+        // intro is skipped; it would also need the PPU's VBlank interrupts).
+        let image = match cfg.bios {
+            Bios::Image(image) if image.len() == bus::BIOS_SIZE => Some(image),
+            Bios::Image(image) => {
+                warnings.push(format!(
+                    "BIOS image is {} bytes, expected {}: using the built-in BIOS",
+                    image.len(),
+                    bus::BIOS_SIZE
+                ));
+                None
+            }
+            Bios::Hle => None,
+        };
+        let hle = image.is_none();
+        let mut bus = Bus::new(cart, image.unwrap_or_else(bios::hle_image));
+        bus.set_hle_bios(hle);
         bios::post_boot_io(&mut bus);
         let mut cpu = Cpu::new();
         bios::post_boot_state(&mut cpu);
         cpu.jump(&mut bus, bios::ROM_ENTRY);
+        bios::set_boot_latch(&mut bus);
         Gba {
             cpu,
             bus,
@@ -262,6 +277,7 @@ impl Gba {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::interrupts::Irq;
 
     /// `b<cond>` from instruction index `from` to index `to` (word offsets, PC = from + 2).
     fn branch(cond: u32, from: i32, to: i32) -> u32 {
@@ -380,6 +396,97 @@ mod tests {
         assert_eq!(fast, slow);
         assert_eq!(fast_ram, slow_ram);
         assert_eq!(fast_cycles, slow_cycles);
+    }
+
+    fn machine(words: &[u32], cfg: GbaConfig) -> Gba {
+        let mut rom: Vec<u8> = words.iter().flat_map(|w| w.to_le_bytes()).collect();
+        rom.resize(0x400, 0);
+        Gba::new(Cartridge::from_bytes(rom).unwrap(), cfg)
+    }
+
+    fn run_to_idle(gba: &mut Gba) -> CpuSnapshot {
+        for _ in 0..1_000_000 {
+            if gba.cpu_snapshot().in_idle_loop() {
+                return gba.cpu_snapshot();
+            }
+            gba.step();
+        }
+        panic!("no idle loop: {}", gba.cpu_snapshot().trace_line());
+    }
+
+    /// VBlankIntrWait (GBATEK): sets r0 = r1 = 1 and waits in HALT for a new VBlank flag. No
+    /// VBlank source exists before the PPU (phase G6), so the test raises the interrupt by hand.
+    #[test]
+    fn vblank_intr_wait_waits_for_a_vblank_interrupt() {
+        const HANDLER: i32 = 9;
+        let mut gba = machine(
+            &[
+                0xE3A0_4301,        // 0 mov r4, #0x04000000
+                0xE244_1004,        // 1 sub r1, r4, #4
+                adr(0, 2, HANDLER), // 2 adr r0, handler
+                0xE581_0000,        // 3 str r0, [r1]
+                0xE284_2C02,        // 4 add r2, r4, #0x200
+                0xE3A0_0001,        // 5 mov r0, #1
+                0xE1C2_00B0,        // 6 strh r0, [r2]        ; IE = VBlank
+                0xEF05_0000,        // 7 swi 0x050000 (VBlankIntrWait)
+                branch(AL, 8, 8),   // 8 b .
+                0xE3A0_3301,        // 9  handler: mov r3, #0x04000000
+                0xE283_2C02,        // 10 add r2, r3, #0x200
+                0xE3A0_1001,        // 11 mov r1, #1
+                0xE1C2_10B2,        // 12 strh r1, [r2, #2]   ; acknowledge VBlank
+                0xE153_20B8,        // 13 ldrh r2, [r3, #-8]
+                0xE182_2001,        // 14 orr r2, r2, r1
+                0xE143_20B8,        // 15 strh r2, [r3, #-8]  ; BIOS flags |= VBlank
+                0xE28B_B001,        // 16 add r11, r11, #1
+                0xE12F_FF1E,        // 17 bx lr
+            ],
+            GbaConfig::default(),
+        );
+        for _ in 0..10_000 {
+            gba.step();
+        }
+        assert!(gba.halted(), "waiting for VBlank");
+        assert!(!gba.cpu_snapshot().in_idle_loop());
+        let now = gba.cycles();
+        gba.bus.interrupts.request(Irq::VBlank, now);
+        let s = run_to_idle(&mut gba);
+        assert_eq!(s.regs[11], 1, "the handler ran once");
+        assert_eq!((s.regs[0], s.regs[1]), (1, 1), "r0 = r1 = 1 (GBATEK)");
+        assert_eq!(gba.peek32(0x0300_7FF8) & 1, 0, "flag consumed");
+    }
+
+    /// `Bios::Image`: a 16 KiB image runs for real, so a SWI goes through the image's own vector.
+    /// A synthetic image (ours with a patched SWI vector) stands in for a user's BIOS dump.
+    #[test]
+    fn a_bios_image_runs_its_own_swi_vector() {
+        let program = [0xEF0D_0000, branch(AL, 1, 1)]; // swi 0x0D0000 (GetBiosChecksum); b .
+        let mut image = bios::hle_image();
+        image[0x08..0x0C].copy_from_slice(&0xE3A0_0042u32.to_le_bytes()); // mov r0, #0x42
+        image[0x0C..0x10].copy_from_slice(&0xE1B0_F00Eu32.to_le_bytes()); // movs pc, lr
+        let mut gba = machine(
+            &program,
+            GbaConfig {
+                bios: Bios::Image(image),
+            },
+        );
+        assert_eq!(gba.peek32(0), 0xE129_F000, "boot latch read from the image");
+        let s = run_to_idle(&mut gba);
+        assert_eq!(s.regs[0], 0x42, "the image's vector ran");
+        assert!(gba
+            .take_warnings()
+            .iter()
+            .all(|w| !w.contains("BIOS image")));
+
+        // A wrong-size image falls back to the built-in BIOS, with a warning.
+        let mut gba = machine(
+            &program,
+            GbaConfig {
+                bios: Bios::Image(vec![0; 100]),
+            },
+        );
+        let s = run_to_idle(&mut gba);
+        assert_eq!(s.regs[0], 0xBAAE_187F, "HLE GetBiosChecksum");
+        assert!(gba.take_warnings().iter().any(|w| w.contains("BIOS image")));
     }
 
     #[test]

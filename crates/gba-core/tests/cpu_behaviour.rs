@@ -129,9 +129,9 @@ fn bx_switches_to_thumb_and_back() {
 
 #[test]
 fn swi_returns_to_the_next_instruction_in_the_callers_state() {
-    // The phase-G2 BIOS stub answers every SWI with `movs pc, lr`.
+    // SWI 0Dh (GetBiosChecksum) returns through the BIOS's `movs pc, lr` (phase G4 HLE BIOS).
     let (_, s) = run_arm(&[
-        0xEF00_0000, // swi 0
+        0xEF0D_0000, // swi 0x0D0000
         0xE3A0_0001, // mov r0, #1
         ARM_IDLE,
     ]);
@@ -141,7 +141,7 @@ fn swi_returns_to_the_next_instruction_in_the_callers_state() {
     let rom = RomBuilder::new()
         .arm(&[0xE28F_0001, 0xE12F_FF10]) // enter Thumb as above
         .thumb(&[
-            0xDF00, // swi 0
+            0xDF0D, // swi 0x0D
             0x2102, // mov r1, #2
             THUMB_IDLE,
         ])

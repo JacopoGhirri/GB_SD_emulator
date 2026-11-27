@@ -132,6 +132,8 @@ fn multiply_costs_depend_on_the_multiplier() {
 #[test]
 fn swap_branch_swi_undefined_and_false_condition() {
     let mut rig = Rig::arm(&[SWP_R0_R2_R1, B_NEXT, MOVEQ_R0_R0, SWI_0]);
+    // The exception itself, as with a real BIOS image (the HLE path is tested in `bios`).
+    rig.bus.set_hle_bios(false);
     rig.cpu.regs.r[1] = DATA;
     assert_eq!(rig.step(), 4, "SWP 1S+2N+1I");
     assert_eq!(rig.step(), 3, "B 2S+1N");

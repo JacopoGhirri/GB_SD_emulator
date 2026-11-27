@@ -188,13 +188,34 @@ impl Cpu {
         self.exception(bus, vector, mode, ret);
     }
 
-    pub(crate) fn swi(&mut self, bus: &mut Bus) {
+    /// SWI `number`. With the high-level BIOS the CPU enters Supervisor mode exactly as the
+    /// exception does (SPSR, LR, I set, ARM state) but, instead of fetching the vector, lets
+    /// `bios::hle_swi` perform the service in Rust; the service then continues the CPU at the
+    /// BIOS's SWI return. With a real BIOS image the vector runs.
+    pub(crate) fn swi(&mut self, bus: &mut Bus, number: u8) {
         self.prefetch(bus);
-        self.software_exception(bus, VECTOR_SWI, MODE_SUPERVISOR);
+        if !bus.hle_bios() {
+            self.software_exception(bus, VECTOR_SWI, MODE_SUPERVISOR);
+            return;
+        }
+        let ret = self.regs.r[PC].wrapping_sub(2 * self.width());
+        let old = self.regs.cpsr();
+        self.regs
+            .set_cpsr((old & !(MODE_MASK | FLAG_T)) | MODE_SUPERVISOR | FLAG_I);
+        self.regs.set_spsr(old);
+        self.regs.r[LR] = ret;
+        crate::bios::hle_swi(self, bus, number);
     }
 
-    /// Undefined instruction: 2S+1I+1N.
+    /// Undefined instruction: 2S+1I+1N. The BIOS handler returns to the next instruction (see
+    /// `bios.rs`); we warn once, because a game executing one is almost certainly an emulation
+    /// bug worth knowing about.
     pub(crate) fn undefined(&mut self, bus: &mut Bus) {
+        let at = self.executing_address();
+        bus.warn_once(
+            "undefined-instruction",
+            format!("undefined instruction at {at:08X}: skipped by the BIOS handler"),
+        );
         self.prefetch(bus);
         bus.idle(1);
         self.software_exception(bus, VECTOR_UNDEFINED, MODE_UNDEFINED);

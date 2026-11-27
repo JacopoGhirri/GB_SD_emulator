@@ -292,7 +292,7 @@ impl Cpu {
     fn thumb_conditional_branch(&mut self, bus: &mut Bus, op: u16) {
         let cond = u32::from((op >> 8) & 0xF);
         match cond {
-            0xF => self.swi(bus),
+            0xF => self.swi(bus, op as u8), // the comment byte is the function number
             0xE => self.undefined(bus),
             _ => {
                 let target = self.regs.r[PC].wrapping_add((op as u8 as i8 as i32 as u32) << 1);

@@ -39,3 +39,5 @@ Thumbs.db
 
 # BIOS or boot ROM dumps: never commit (CLAUDE.md section 10)
 bios/
+# ...except the HLE BIOS source module (our own Rust code, no BIOS bytes).
+!crates/gba-core/src/bios/

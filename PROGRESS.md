@@ -99,4 +99,5 @@ Change one only with a dated note here saying why.
 - TEST-ONLY (permanent, `cfg(test)`): `timer::ReferenceTimers` and the bus reference mode (horizon check).
 
 ## Next (resume here)
-1. G4 in progress: DMA done (`dma.rs`, CNT_H write path, `Gba::step` runs active channels first). Next: HLE BIOS SWIs.
+1. G4 in progress: DMA done (`dma.rs`); HLE BIOS done (`bios.rs` + `bios/`: SWI 00h-19h and 1Fh in Rust, IntrWait
+   as ARM code in our image, documented latch words, `Bios::Image`). Next: gate (log, scoreboard, mutation checks).
