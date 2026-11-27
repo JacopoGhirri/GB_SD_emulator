@@ -125,4 +125,5 @@ loop**. Quoted from `lib/macros.inc`: `movs r12, reg` / `beq .passed` / `bne .fa
   (see [log/gba-04.md](log/gba-04.md)).
 - **Backup detection must not require version digits** (the task text suggested a "followed by digits" guard; the
   ROMs themselves fake the string as `SRAM_V  `). The false-positive guard is word alignment of the ID string
-  (unverified in GBATEK, check in G5) plus the exact prefix list. Recorded here because it deviates from the phase file.
+  (GBATEK "GBA Cart Backup IDs": "the ID string must be located at a word-aligned memory location", checked in G5) plus
+  the exact prefix list. Recorded here because it deviates from the phase file.

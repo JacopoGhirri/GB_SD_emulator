@@ -1,10 +1,10 @@
 # Accuracy scoreboard
 
-Produced by `scripts/run_all_tests.sh` (run in WSL Ubuntu, rustc 1.100.0, Game Boy test ROMs v7.0 and the pinned GBA test ROMs present) on 2026-11-27 (gate of GBA phase G4: DMA and the high-level BIOS).
+Produced by `scripts/run_all_tests.sh` (run in WSL Ubuntu, rustc 1.100.0, Game Boy test ROMs v7.0 and the pinned GBA test ROMs present) on 2026-11-27 (gate of GBA phase G5: backup memory and save files).
 A "passed" test in a *recorded* sweep (Mooneye CGB, `cgb_sound`, `dmg_sound`, `acceptance/ppu`) means the recorded
 results did not change; the per-ROM detail is under the table. SKIPPED counts tests that skipped for a missing ROM:
 the two skips are the deliberate missing-ROM tests in `harness_smoke` (Game Boy) and `gba_harness` (GBA).
-The Game Boy rows are unchanged since phase G1 (which added 9 `gb_sdl` unit tests); the rows from `unit: gba_cli` down to `jsmolka_memory` are the GBA core.
+The Game Boy rows are unchanged since phase G1 (which added 9 `gb_sdl` unit tests); the rows from `unit: gba_cli` down to `saves` are the GBA core.
 `jsmolka_bios` is a *recorded* test: it passes when `bios.gba` reports exactly test 3 (see the GBA table).
 
 ```
@@ -28,8 +28,8 @@ robustness                               7       0       0        0
 save_roundtrip                           5       0       0        0
 save_state                              18       0       0        0
 unit: gb_sdl                            84       0       0        0
-unit: gba_cli                            9       0       0        0
-unit: gba_core                         128       0       0        0
+unit: gba_cli                           10       0       0        0
+unit: gba_core                         159       0       0        0
 bios_swi                                 9       0       0        0
 cpu_behaviour                            9       0       0        0
 dma                                      2       0       0        0
@@ -39,9 +39,11 @@ irq_timers                               3       0       0        0
 jsmolka_bios                             1       0       0        0
 jsmolka_cpu                              2       0       0        0
 jsmolka_memory                           1       0       0        0
+jsmolka_save                             4       0       0        0
+saves                                    6       0       0        0
 doc-tests gb_core                        0       0       0        0
 doc-tests gba_core                       0       0       0        0
-TOTAL                                  521       0       0        2
+TOTAL                                  563       0       0        2
 
 per-ROM summaries printed by the sweeps:
   mem_timing
@@ -68,7 +70,7 @@ per-ROM summaries printed by the sweeps:
   owner_gb_1.run2: 6 hashes match after 80740 frames
 ```
 
-## Game Boy Advance (phases G2-G4: CPU, memory map, I/O, interrupts, timers, DMA, BIOS)
+## Game Boy Advance (phases G2-G5: CPU, memory map, I/O, interrupts, timers, DMA, BIOS, backup memory)
 | Suite | Result | Notes |
 |---|---|---|
 | jsmolka `arm.gba` | **pass** (r12 = 0 at the idle loop, 22,886 instructions) | gated, `jsmolka_cpu` |
@@ -79,13 +81,18 @@ per-ROM summaries printed by the sweeps:
 | Hand-assembled SWIs (Div ARM/Thumb, CpuSet, IntrWait incl. nested SWI, Halt, SoftReset, warnings) | **pass** | gated, `bios_swi` |
 | Hand-assembled DMA (immediate DMA3 = 32 cycles before the next instruction; end IRQ) | **pass** | gated, `dma` |
 | Hand-assembled IRQ / HALT / WAITCNT | **pass** (WAITCNT loop 261 / 181 cycles as derived from GBATEK) | gated, `irq_timers` |
+| jsmolka `save/none.gba` | **pass** (r12 = 0, 22,509 instructions; no chip reads 0xFF) | gated, `jsmolka_save` |
+| jsmolka `save/sram.gba` | **pass** (r12 = 0, 22,529 instructions; mirrors, 8-bit bus width rules) | gated, `jsmolka_save` |
+| jsmolka `save/flash64.gba` | **pass** (r12 = 0, 1,760,343 instructions; program, chip and sector erase) | gated, `jsmolka_save` |
+| jsmolka `save/flash128.gba` | **pass** (r12 = 0, 1,760,347 instructions; plus bank switching) | gated, `jsmolka_save` |
+| Hand-assembled EEPROM 512 B / 8 KiB (DMA3 write, ready poll, read back) and save round trips for every chip | **pass** (no EEPROM ROM exists in the jsmolka suite) | gated, `saves` |
 | FuzzARM `ARM_DataProcessing.gba` | **pass** ("End of testing", 10,000 tests) | recorded, `fuzzarm` |
 | FuzzARM `ARM_Any.gba` | **pass** | recorded |
 | FuzzARM `THUMB_DataProcessing.gba` | **pass** | recorded |
 | FuzzARM `THUMB_Any.gba` | **pass** | recorded |
 | FuzzARM `FuzzARM.gba` (mixed) | **pass** | recorded |
 
-Not yet run (later phases): jsmolka `save/*` (G5), `ppu/*` (G6), `nes` (G8).
+Not yet run (later phases): jsmolka `ppu/*` (G6), `nes` (G8).
 Known CPU simplifications, none caught by any suite so far: the C flag after multiplies is left unchanged
 (GBATEK: "destroyed" on ARMv4, value undocumented); reading the SPSR in User/System returns the CPSR;
 condition code 0xF never executes. Details: [log/gba-02.md](log/gba-02.md).
@@ -94,6 +101,10 @@ relative to the timer start; the prefetch buffer is not modelled. Details: [log/
 G4 choices not yet checked by any ROM (G12): DMA start delay (2I charged before the first unit), DMA latch for sources
 below EWRAM, immediate + repeat treated as one-shot; HLE SWI cycle costs are rough constants; ArcTan/ArcTan2 use our
 own integer routine (within 2 units of atan, not bit-exact with the BIOS). Details: [log/gba-04.md](log/gba-04.md).
+G5 choices not checked against hardware: Flash erase/program and EEPROM writes complete instantly (software polls and
+sees "done" at once); reported Flash IDs are Panasonic 1B32h (64 KiB) and Sanyo 1362h (128 KiB); EEPROM save-file bit
+order is the common MSB-first layout; an EEPROM with no DMA and no save file assumes 8 KiB. Details:
+[log/gba-05.md](log/gba-05.md).
 
 ## Known failures
 - Not in the table because the recorded tests treat them as expected (counts copied from PROGRESS.md except CGB-SUMMARY and dmg_sound 10, which the run above printed; the 13 DMG root ROMs and the AGE ROMs are not run by the script yet): 13 Mooneye ROMs on CGB (`CGB-SUMMARY: 66 passed, 13 failed`),

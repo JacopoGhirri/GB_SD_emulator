@@ -64,11 +64,12 @@ Reread the Game Boy save lessons in CLAUDE.md section 12.
   apply: 30 s timer, focus loss, signals).
 
 ## Gate (definition of done)
-- [ ] jsmolka `save/*` ROMs pass (automated), earlier ROM gates still pass.
-- [ ] Round-trip and state tests for SRAM, Flash 64 K, Flash 128 K, EEPROM 512 B and 8 KiB; detection tests.
-- [ ] Malformed input tests (wrong sizes, truncated sequences) return errors, no panic.
-- [ ] `STAND-IN(phase 5)` grep is empty; fmt, clippy, scoreboard green, Game Boy totals unchanged.
-- [ ] Docs, log, checklist, `PROGRESS.md`, tag `gba-phase-5-done`.
+Met 2026-11-27; evidence in [log/gba-05.md](../log/gba-05.md).
+- [x] jsmolka `save/*` ROMs pass (automated), earlier ROM gates still pass.
+- [x] Round-trip and state tests for SRAM, Flash 64 K, Flash 128 K, EEPROM 512 B and 8 KiB; detection tests.
+- [x] Malformed input tests (wrong sizes, truncated sequences) return errors, no panic.
+- [x] `STAND-IN(phase 5)` grep is empty; fmt, clippy, scoreboard green, Game Boy totals unchanged.
+- [x] Docs, log, checklist, `PROGRESS.md`, tag `gba-phase-5-done`.
 
 ## Out of scope
 The frontend's save handling (G8), real-time clock and other GPIO devices (G10), save states (G11).
