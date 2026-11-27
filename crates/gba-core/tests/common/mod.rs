@@ -4,7 +4,8 @@
 //! `SKIP:` line and returns `None`, so a missing download never fails `cargo test` (CLAUDE.md
 //! section 6). `scripts/run_all_tests.sh` counts the SKIP lines in its SKIPPED column and CI
 //! fails if the bundle is missing, so an all-skipped run cannot look green.
-//! [`run_until_idle`] runs a ROM until it parks in its final `b .` loop (phase G2).
+//! [`run_until_idle`] runs a ROM until it parks in its final `b .` loop (phase G2);
+//! [`check_jsmolka`] applies jsmolka's verdict rule on top of it.
 
 #![allow(dead_code)] // each test binary uses a different subset
 
@@ -80,5 +81,51 @@ pub fn run_gba_until_idle(gba: &mut gba_core::Gba, frame_budget: u64) -> Outcome
     Outcome::Hang {
         snapshot: gba.cpu_snapshot(),
         instructions,
+    }
+}
+
+/// jsmolka's ROMs finish in a few frames; 120 frames separates a hang from a slow pass.
+pub const JSMOLKA_FRAME_BUDGET: u64 = 120;
+
+/// Run a jsmolka ROM and assert its verdict register is 0 at the idle loop.
+///
+/// Verdict (read from the `.asm` sources and `lib/macros.inc`): the number of the first failed
+/// test is kept in a register (r12 for `arm`/`memory`, r7 for `thumb`), 0 = all passed; after
+/// `eval` the ROM parks in `idle: b idle` with the register still holding the number. Stopping
+/// at the idle loop matters: 0 also means "not failed yet", so an instruction-count stop could
+/// pass a ROM that hangs.
+pub fn check_jsmolka(rel: &str, verdict_reg: usize) {
+    let Some(rom) = rom_bytes(rel) else {
+        return;
+    };
+    match run_until_idle(rom, JSMOLKA_FRAME_BUDGET) {
+        Outcome::Idle {
+            snapshot: s,
+            instructions,
+            cycles,
+        } => {
+            println!(
+                "{rel}: idle loop at {:08X} after {instructions} instructions, {cycles} cycles, \
+                 r{verdict_reg} = {}",
+                s.regs[15], s.regs[verdict_reg]
+            );
+            assert_eq!(
+                s.regs[verdict_reg],
+                0,
+                "{rel}: failed test {} (see the section .asm files)\n{}",
+                s.regs[verdict_reg],
+                s.trace_line()
+            );
+        }
+        Outcome::Hang {
+            snapshot,
+            instructions,
+        } => panic!(
+            "{rel}: no idle loop after {JSMOLKA_FRAME_BUDGET} frames ({instructions} instructions), \
+             PC {:08X}, r{verdict_reg} = {}\n{}",
+            snapshot.regs[15],
+            snapshot.regs[verdict_reg],
+            snapshot.trace_line()
+        ),
     }
 }

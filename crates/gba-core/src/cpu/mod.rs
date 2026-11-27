@@ -132,10 +132,10 @@ impl Cpu {
         let pc = self.regs.r[PC];
         self.pipeline[0] = self.pipeline[1];
         if self.regs.thumb() {
-            self.pipeline[1] = bus.read16(pc, self.next_fetch);
+            self.pipeline[1] = bus.fetch16(pc, self.next_fetch);
             self.regs.r[PC] = pc.wrapping_add(2);
         } else {
-            self.pipeline[1] = bus.read32(pc, self.next_fetch);
+            self.pipeline[1] = bus.fetch32(pc, self.next_fetch);
             self.regs.r[PC] = pc.wrapping_add(4);
         }
         self.next_fetch = Access::S;
@@ -146,13 +146,13 @@ impl Cpu {
     pub fn jump(&mut self, bus: &mut Bus, target: u32) {
         if self.regs.thumb() {
             let t = target & !1;
-            self.pipeline[0] = bus.read16(t, Access::N);
-            self.pipeline[1] = bus.read16(t.wrapping_add(2), Access::S);
+            self.pipeline[0] = bus.fetch16(t, Access::N);
+            self.pipeline[1] = bus.fetch16(t.wrapping_add(2), Access::S);
             self.regs.r[PC] = t.wrapping_add(4);
         } else {
             let t = target & !3;
-            self.pipeline[0] = bus.read32(t, Access::N);
-            self.pipeline[1] = bus.read32(t.wrapping_add(4), Access::S);
+            self.pipeline[0] = bus.fetch32(t, Access::N);
+            self.pipeline[1] = bus.fetch32(t.wrapping_add(4), Access::S);
             self.regs.r[PC] = t.wrapping_add(8);
         }
         self.next_fetch = Access::S;
@@ -201,8 +201,8 @@ impl Cpu {
     }
 
     /// Take an IRQ now if the CPSR I bit allows it; returns whether it was taken. Called between
-    /// instructions by the interrupt controller (phase G3). LR is the next instruction + 4 in
-    /// both states, so `SUBS PC, LR, #4` returns to it.
+    /// instructions when the interrupt controller raises the IRQ line (`Gba::step`). LR is the
+    /// next instruction + 4 in both states, so `SUBS PC, LR, #4` returns to it.
     pub fn irq(&mut self, bus: &mut Bus) -> bool {
         if self.regs.flag(FLAG_I) {
             return false;

@@ -1,19 +1,24 @@
 //! Game Boy Advance emulator core. std only: no I/O, no threads, no globals, no `unsafe`.
 //!
-//! Public API of CLAUDE.md section 4.1. Phase G2 runs the ARM7TDMI CPU on a cycle-accounted bus;
+//! Public API of CLAUDE.md section 4.1. The ARM7TDMI CPU (phase G2) runs on a cycle-accounted
+//! bus with the real memory map, I/O registers, interrupts, timers, keypad and HALT (phase G3);
 //! every `STAND-IN(phase N)` is replaced by the phase named in its tag.
 
 mod bios;
 pub mod bus;
 pub mod cartridge;
 pub mod cpu;
+pub mod interrupts;
+pub mod io;
+pub mod keypad;
 pub mod state;
+pub mod timer;
 
 pub use bus::{CYCLES_PER_FRAME, CYCLES_PER_LINE};
 pub use cartridge::{BackupType, Cartridge, CartridgeError, Header};
 pub use state::StateError;
 
-use bus::Bus;
+use bus::{Bus, Power};
 use cpu::Cpu;
 
 /// Screen size in pixels.
@@ -36,8 +41,8 @@ pub struct GbaConfig {
 }
 
 /// The ten buttons as bits, in the order of the hardware KEYINPUT register (GBATEK "GBA Keypad
-/// Input"). Here a set bit means *pressed*; the register itself is active-low, which the keypad
-/// module will invert in phase G3.
+/// Input"). Here a set bit means *pressed*; the register itself is active-low (`keypad.rs`
+/// inverts it).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Keys(pub u16);
 
@@ -126,6 +131,7 @@ impl Gba {
             warnings.push("BIOS images are not supported yet: using the built-in BIOS".into());
         }
         let mut bus = Bus::new(cart, bios::hle_image());
+        bios::post_boot_io(&mut bus);
         let mut cpu = Cpu::new();
         bios::post_boot_state(&mut cpu);
         cpu.jump(&mut bus, bios::ROM_ENTRY);
@@ -142,11 +148,33 @@ impl Gba {
         &self.bus.cart
     }
 
-    /// Execute one instruction; returns the cycles it took.
+    /// Execute one instruction, or enter the IRQ handler, or let a halted CPU idle; returns the
+    /// cycles it took.
+    ///
+    /// Interrupts are checked once per instruction boundary (GBATEK "GBA Interrupt Control"):
+    /// a halted CPU wakes when `IE & IF != 0`, whatever IME says; it then takes the IRQ only if
+    /// IME = 1 and CPSR.I = 0. While halted, time jumps to the next event or scanline boundary
+    /// (the bus picks the step) instead of idling one cycle at a time.
     pub fn step(&mut self) -> u32 {
         let before = self.bus.cycles();
-        self.cpu.step(&mut self.bus);
+        if self.bus.power() == Power::Halted {
+            if self.bus.interrupts.pending() {
+                self.bus.wake();
+            } else {
+                let skip = self.bus.cycles_to_next_event();
+                self.bus.idle(skip);
+                return (self.bus.cycles() - before) as u32;
+            }
+        }
+        if !(self.bus.interrupts.irq_line(before) && self.cpu.irq(&mut self.bus)) {
+            self.cpu.step(&mut self.bus);
+        }
         (self.bus.cycles() - before) as u32
+    }
+
+    /// True while the CPU waits in HALT.
+    pub fn halted(&self) -> bool {
+        self.bus.power() == Power::Halted
     }
 
     /// Run until the next frame boundary. STAND-IN(phase 6): the boundary is every 280,896
@@ -218,13 +246,134 @@ impl Gba {
 
     /// One-time notes (bad header, unknown backup, unimplemented SWI, ...), drained on read.
     pub fn take_warnings(&mut self) -> Vec<String> {
-        std::mem::take(&mut self.warnings)
+        let mut out = std::mem::take(&mut self.warnings);
+        out.extend(self.bus.take_warnings());
+        out
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// `b<cond>` from instruction index `from` to index `to` (word offsets, PC = from + 2).
+    fn branch(cond: u32, from: i32, to: i32) -> u32 {
+        cond << 28 | 0x0A00_0000 | ((to - from - 2) as u32 & 0x00FF_FFFF)
+    }
+
+    /// `ldr rd, [pc, #..]` loading the word at index `lit`.
+    fn ldr_literal(rd: u32, at: i32, lit: i32) -> u32 {
+        0xE59F_0000 | rd << 12 | ((lit - at - 2) * 4) as u32
+    }
+
+    /// `add rd, pc, #..` giving the address of index `to`.
+    fn adr(rd: u32, at: i32, to: i32) -> u32 {
+        0xE28F_0000 | rd << 12 | ((to - at - 2) * 4) as u32
+    }
+
+    const NE: u32 = 0x1;
+    const AL: u32 = 0xE;
+
+    /// A program that exercises everything on the event horizon: three timers (one cascaded,
+    /// one prescaled and re-prescaled while running), their IRQs through the BIOS handler into a
+    /// user handler, live counter reads stored to EWRAM, and HALT every 16 iterations. Code
+    /// starts at 0x08000000 (no header needed for the core).
+    fn horizon_program() -> Vec<u8> {
+        const LOOP: i32 = 18;
+        const SKIP: i32 = 30;
+        const HANDLER: i32 = 33;
+        const LIT: i32 = 39;
+        let words: Vec<u32> = vec![
+            0xE3A0_4301,                 // 0  mov r4, #0x04000000
+            0xE244_1004,                 // 1  sub r1, r4, #4          ; 0x03FFFFFC = [0x03007FFC]
+            adr(0, 2, HANDLER),          // 2  adr r0, handler
+            0xE581_0000,                 // 3  str r0, [r1]
+            0xE284_2C02,                 // 4  add r2, r4, #0x200
+            0xE3A0_0038,                 // 5  mov r0, #0x38           ; IE = timer 0, 1, 2
+            0xE1C2_00B0,                 // 6  strh r0, [r2]
+            0xE3A0_0001,                 // 7  mov r0, #1
+            0xE1C2_00B8,                 // 8  strh r0, [r2, #8]       ; IME = 1
+            ldr_literal(0, 9, LIT),      // 9  ldr r0, =0x00C4FFFD     ; timer 1: cascade, IRQ
+            0xE584_0104,                 // 10 str r0, [r4, #0x104]
+            ldr_literal(0, 11, LIT + 1), // 11 ldr r0, =0x00C1FFF0  ; timer 2: F/64, IRQ
+            0xE584_0108,                 // 12 str r0, [r4, #0x108]
+            ldr_literal(0, 13, LIT + 2), // 13 ldr r0, =0x00C0FF80  ; timer 0: F/1, IRQ
+            0xE584_0100,                 // 14 str r0, [r4, #0x100]
+            0xE3A0_6402,                 // 15 mov r6, #0x02000000
+            0xE3A0_9000,                 // 16 mov r9, #0
+            0xE284_5C01,                 // 17 add r5, r4, #0x100
+            0xE1D5_00B0,                 // 18 loop: ldrh r0, [r5]     ; TM0CNT_L (live)
+            0xE0C6_00B2,                 // 19 strh r0, [r6], #2
+            0xE1D5_00B8,                 // 20 ldrh r0, [r5, #8]       ; TM2CNT_L (live)
+            0xE0C6_00B2,                 // 21 strh r0, [r6], #2
+            0xE289_9001,                 // 22 add r9, r9, #1
+            0xE319_000F,                 // 23 tst r9, #15
+            branch(NE, 24, SKIP),        // 24 bne skip
+            0xE1D5_00BA,                 // 25 ldrh r0, [r5, #0xA]     ; TM2CNT_H
+            0xE220_0003,                 // 26 eor r0, r0, #3          ; F/64 <-> F/256, running
+            0xE1C5_00BA,                 // 27 strh r0, [r5, #0xA]
+            0xE3A0_0000,                 // 28 mov r0, #0
+            0xE5C4_0301,                 // 29 strb r0, [r4, #0x301]   ; HALTCNT: halt
+            0xE359_00C8,                 // 30 skip: cmp r9, #200
+            branch(NE, 31, LOOP),        // 31 bne loop
+            branch(AL, 32, 32),          // 32 b .
+            0xE280_2C02,                 // 33 handler: add r2, r0, #0x200 (r0 = 0x04000000)
+            0xE1D2_10B2,                 // 34 ldrh r1, [r2, #2]       ; IF
+            0xE1C2_10B2,                 // 35 strh r1, [r2, #2]       ; acknowledge all
+            0xE18A_A001,                 // 36 orr r10, r10, r1
+            0xE28B_B001,                 // 37 add r11, r11, #1
+            0xE12F_FF1E,                 // 38 bx lr
+            0x00C4_FFFD,                 // 39
+            0x00C1_FFF0,                 // 40
+            0x00C0_FF80,                 // 41
+        ];
+        let mut rom: Vec<u8> = words.iter().flat_map(|w| w.to_le_bytes()).collect();
+        rom.resize(0x400, 0);
+        rom
+    }
+
+    fn run_horizon_program(reference: bool) -> (CpuSnapshot, Vec<u32>, u64, u32) {
+        let cart = Cartridge::from_bytes(horizon_program()).unwrap();
+        let mut gba = Gba::new(cart, GbaConfig::default());
+        if reference {
+            gba.bus.use_reference_timers();
+        }
+        let mut halted_steps = 0;
+        for _ in 0..2_000_000 {
+            if gba.cpu_snapshot().in_idle_loop() {
+                break;
+            }
+            if gba.halted() {
+                halted_steps += 1;
+            }
+            gba.step();
+        }
+        let ewram = (0..200).map(|i| gba.peek32(0x0200_0000 + i * 4)).collect();
+        (gba.cpu_snapshot(), ewram, gba.cycles(), halted_steps)
+    }
+
+    #[test]
+    fn event_horizon_matches_the_per_cycle_reference() {
+        let (fast, fast_ram, fast_cycles, fast_halts) = run_horizon_program(false);
+        let (slow, slow_ram, slow_cycles, slow_halts) = run_horizon_program(true);
+        assert!(
+            fast.in_idle_loop(),
+            "program finished: {}",
+            fast.trace_line()
+        );
+        assert_eq!(fast.regs[9], 200);
+        assert!(fast.regs[11] > 10, "the handler ran: {}", fast.regs[11]);
+        assert_eq!(fast.regs[10] & !0x38, 0, "only timer IRQs");
+        assert_ne!(fast.regs[10] & 0x20, 0, "timer 2 fired");
+        assert_ne!(fast.regs[10] & 0x10, 0, "cascaded timer 1 fired");
+        assert!(
+            fast_halts > 0 && slow_halts > fast_halts,
+            "HALT skipped time"
+        );
+        assert_eq!(fast, slow);
+        assert_eq!(fast_ram, slow_ram);
+        assert_eq!(fast_cycles, slow_cycles);
+    }
 
     #[test]
     fn key_bits_follow_the_keyinput_register_order() {

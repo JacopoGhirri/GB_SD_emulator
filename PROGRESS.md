@@ -86,5 +86,10 @@ Change one only with a dated note here saying why.
 - phase 5: SRAM region reads 0xFF; `save_data`/`load_save_data`/`take_save_dirty`.
 - phase 6: cycle-derived VCOUNT/DISPSTAT; `run_frame` boundary; framebuffer. phase 9: audio. phase 11: save states.
 
+## G3 in progress (2026-11-27)
+- Code landed: real memory map (`bus::decode`), named I/O table (`io.rs`), open bus, BIOS read protection, 8-bit
+  video-write rules, ROM-past-end pattern, MEMCNT (0x4000800) EWRAM waits, interrupts, keypad, HALT, lazy timers on
+  an event horizon (+ per-cycle reference test), state for all of them. jsmolka `memory.gba` passes.
+
 ## Next (resume here)
-1. Read `docs/phases/gba-03-memory-io-timers.md` and start G3.
+1. Finish G3: hand-assembled IRQ/HALT/WAITCNT tests, log `docs/log/gba-03.md`, gate.

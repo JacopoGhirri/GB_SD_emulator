@@ -4,7 +4,7 @@
 //! Nothing here comes from Nintendo's BIOS. The vector table and the IRQ handler are written from
 //! GBATEK's *description* ("BIOS Interrupt handling"), assembled by hand into the words below.
 
-use crate::bus::BIOS_SIZE;
+use crate::bus::{Bus, BIOS_SIZE};
 use crate::cpu::registers::*;
 use crate::cpu::Cpu;
 
@@ -30,9 +30,13 @@ const SUBS_PC_LR_4: u32 = 0xE25E_F004;
 /// `b 0x128` placed at 0x18: offset (0x128 - 0x18 - 8) / 4 = 0x42.
 const B_IRQ_HANDLER: u32 = 0xEA00_0042;
 
-/// The IRQ handler GBATEK describes: save the caller-saved registers on the IRQ stack, call the
-/// user handler whose address the game stores at 0x03007FFC (read through its mirror
-/// 0x03FFFFFC = 0x04000000 - 4), restore, return.
+/// The IRQ handler GBATEK describes ("BIOS Interrupt handling"): save the caller-saved registers
+/// on the IRQ stack, call the user handler whose address the game stores at 0x03007FFC (read
+/// through its mirror 0x03FFFFFC = 0x04000000 - 4), restore, return. GBATEK's listing has no
+/// other side effects: in particular the handler does *not* touch the BIOS IRQ flags at
+/// 0x03007FF8; the *user* handler sets those for IntrWait/VBlankIntrWait (phase G4). The
+/// instructions sit at the same addresses as in GBATEK's listing (0x128-0x13C), so the BIOS
+/// open-bus latch sees the documented addresses ([0x134+8] during the user handler).
 const IRQ_HANDLER_CODE: [u32; 6] = [
     0xE92D_500F, // stmfd sp!, {r0-r3, r12, lr}
     0xE3A0_0301, // mov   r0, #0x04000000
@@ -72,6 +76,17 @@ pub fn post_boot_state(cpu: &mut Cpu) {
     regs.set_banked_sp(MODE_SUPERVISOR, SP_SUPERVISOR);
     regs.set_banked_sp(MODE_IRQ, SP_IRQ);
     regs.set_banked_sp(MODE_SYSTEM, SP_USER);
+}
+
+/// POSTFLG after the BIOS boot (GBATEK "GBA System Control": the BIOS sets it to 1).
+pub const POST_BOOT_POSTFLG: u8 = 1;
+/// SOUNDBIAS after the BIOS boot (GBATEK "GBA Sound Control Registers": default 0x0200).
+pub const POST_BOOT_SOUNDBIAS: u16 = 0x0200;
+
+/// The I/O values the BIOS leaves that GBATEK documents. Everything else keeps its power-on
+/// value (zero, and MEMCNT 0x0D000020 set by hardware); other post-BIOS values are unverified.
+pub fn post_boot_io(bus: &mut Bus) {
+    bus.set_post_boot_io(POST_BOOT_POSTFLG, POST_BOOT_SOUNDBIAS);
 }
 
 #[cfg(test)]
