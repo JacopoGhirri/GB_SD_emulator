@@ -68,10 +68,13 @@ ArcTan, CpuSet, CpuFastSet, BgAffineSet, ObjAffineSet, BitUnPack, LZ77, Huffman,
 - Do not special-case a game's call pattern. If a call is missing, implement the service.
 
 ## Gate (definition of done)
-- [ ] jsmolka `bios.gba` passes (or its failing groups are listed, each with reason, and approved by the owner).
-- [ ] DMA and SWI unit tests, hand-assembled interrupt/IntrWait tests pass; earlier ROM gates still pass.
-- [ ] `STAND-IN(phase 4)` grep is empty; later-phase tags are listed in PROGRESS.md.
-- [ ] fmt, clippy, scoreboard green, Game Boy totals unchanged; docs, log, checklist, tag `gba-phase-4-done`.
+- [x] jsmolka `bios.gba` passes (or its failing groups are listed, each with reason, and approved by the owner).
+  Tests 1-2 pass; test 3 needs the VBlank IRQ of phase G6 (test 4 then does not run): recorded r12 = 3,
+  owner-approved 2026-11-27; all four latch values proven with a timer IRQ. (`docs/log/gba-04.md`, "jsmolka bios.gba")
+- [x] DMA and SWI unit tests, hand-assembled interrupt/IntrWait tests pass; earlier ROM gates still pass.
+  (`tests/dma.rs`, `tests/bios_swi.rs`, unit tests; log: "Tests added", mutation checks)
+- [x] `STAND-IN(phase 4)` grep is empty; later-phase tags are listed in PROGRESS.md. (log: "Stand-ins after G4")
+- [x] fmt, clippy, scoreboard green, Game Boy totals unchanged; docs, log, checklist, tag `gba-phase-4-done`.
 
 ## Out of scope
 Sound-driver SWIs, multiboot, sound FIFO DMA, video-capture DMA, any PPU behaviour.

@@ -121,6 +121,8 @@ loop**. Quoted from `lib/macros.inc`: `movs r12, reg` / `beq .passed` / `bne .fa
   `eval` has the number of the failed test already in the register, `0` also means "not failed yet", so the harness
   must stop at the idle loop, not at an instruction count).
 - **`bios.gba` needs BIOS open-bus emulation** (the last-fetched-BIOS-opcode value): G4 must provide it in HLE mode.
+  Done in G4 (documented latch words in our image); test 3 also needs the VBlank IRQ, so it passes only from G6
+  (see [log/gba-04.md](log/gba-04.md)).
 - **Backup detection must not require version digits** (the task text suggested a "followed by digits" guard; the
   ROMs themselves fake the string as `SRAM_V  `). The false-positive guard is word alignment of the ID string
   (unverified in GBATEK, check in G5) plus the exact prefix list. Recorded here because it deviates from the phase file.

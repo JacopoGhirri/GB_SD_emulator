@@ -8,9 +8,10 @@ against (Blargg, Mooneye, acid2). The exact scoreboard, including what still fai
 [docs/ACCURACY.md](docs/ACCURACY.md).
 
 > **Status: Game Boy and Game Boy Color are finished and released** (git tag `game_boy_emulator_released`).
-> **Game Boy Advance support is in progress** (phase G3 done: the ARM7TDMI CPU runs headlessly on the real memory
-> map with I/O registers, interrupts, timers, keypad and HALT, and passes the jsmolka `arm`/`thumb`/`memory` and
-> FuzzARM tests; there is no picture, sound or frontend support yet): it is a new
+> **Game Boy Advance support is in progress** (phase G4 done: the ARM7TDMI CPU runs headlessly on the real memory
+> map with I/O registers, interrupts, timers, keypad, HALT, the four DMA channels and a high-level BIOS (system
+> calls in Rust; an own BIOS dump can be used instead), and passes the jsmolka `arm`/`thumb`/`memory` and FuzzARM
+> tests; there is no picture, sound or frontend support yet): it is a new
 > `gba-core` crate in this workspace, to be played through the same frontend. Headless runner:
 > `cargo run -p gba-cli -- run <rom> --frames N [--trace FILE] [--expect-reg rN=VALUE]`. The plan is in [docs/phases/](docs/phases/) (phases G0-G13) and
 > the rules for the work are in [CLAUDE.md](CLAUDE.md). See [PROGRESS.md](PROGRESS.md) for the current phase; until it says otherwise `.gba` files are not supported.
