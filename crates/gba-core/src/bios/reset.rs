@@ -55,7 +55,8 @@ pub fn register_ram_reset(bus: &mut Bus, flags: u32) {
             bus.clear_memory(start, len);
         }
     }
-    // Registers: every writable register of the selected groups is written with zero, through
+    // Registers: every writable register of the selected groups is written with its power-on
+    // value (`IoReg::reset`: zero, or 0x100 for BGxPA/PD), through
     // the normal write path so that components react (timers stop, DMA channels disable).
     // Which registers "all other registers" covers exactly is unverified; we take every
     // writable row of the I/O table except POSTFLG/HALTCNT (a write to HALTCNT would halt).

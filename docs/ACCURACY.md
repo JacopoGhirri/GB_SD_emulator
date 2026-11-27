@@ -1,11 +1,10 @@
 # Accuracy scoreboard
 
-Produced by `scripts/run_all_tests.sh` (run in WSL Ubuntu, rustc 1.100.0, Game Boy test ROMs v7.0 and the pinned GBA test ROMs present) on 2026-11-27 (gate of GBA phase G5: backup memory and save files).
+Produced by `scripts/run_all_tests.sh` (run in WSL Ubuntu, rustc 1.100.0, Game Boy test ROMs v7.0 and the pinned GBA test ROMs present) on 2026-11-27 (gate of GBA phase G6: display timing and backgrounds; about 9 minutes).
 A "passed" test in a *recorded* sweep (Mooneye CGB, `cgb_sound`, `dmg_sound`, `acceptance/ppu`) means the recorded
 results did not change; the per-ROM detail is under the table. SKIPPED counts tests that skipped for a missing ROM:
 the two skips are the deliberate missing-ROM tests in `harness_smoke` (Game Boy) and `gba_harness` (GBA).
-The Game Boy rows are unchanged since phase G1 (which added 9 `gb_sdl` unit tests); the rows from `unit: gba_cli` down to `saves` are the GBA core.
-`jsmolka_bios` is a *recorded* test: it passes when `bios.gba` reports exactly test 3 (see the GBA table).
+The Game Boy rows are unchanged since phase G1 (which added 9 `gb_sdl` unit tests); the rows from `unit: gba_cli` down to `saves` are the GBA work.
 
 ```
 suite                               passed  failed ignored  SKIPPED
@@ -28,8 +27,9 @@ robustness                               7       0       0        0
 save_roundtrip                           5       0       0        0
 save_state                              18       0       0        0
 unit: gb_sdl                            84       0       0        0
-unit: gba_cli                           10       0       0        0
-unit: gba_core                         159       0       0        0
+unit: gba_cli                           15       0       0        0
+jsmolka_screens                          2       0       0        0
+unit: gba_core                         168       0       0        0
 bios_swi                                 9       0       0        0
 cpu_behaviour                            9       0       0        0
 dma                                      2       0       0        0
@@ -40,10 +40,12 @@ jsmolka_bios                             1       0       0        0
 jsmolka_cpu                              2       0       0        0
 jsmolka_memory                           1       0       0        0
 jsmolka_save                             4       0       0        0
+ppu_render                               8       0       0        0
+ppu_timing                               3       0       0        0
 saves                                    6       0       0        0
 doc-tests gb_core                        0       0       0        0
 doc-tests gba_core                       0       0       0        0
-TOTAL                                  563       0       0        2
+TOTAL                                  590       0       0        2
 
 per-ROM summaries printed by the sweeps:
   mem_timing
@@ -70,13 +72,17 @@ per-ROM summaries printed by the sweeps:
   owner_gb_1.run2: 6 hashes match after 80740 frames
 ```
 
-## Game Boy Advance (phases G2-G5: CPU, memory map, I/O, interrupts, timers, DMA, BIOS, backup memory)
+## Game Boy Advance (phases G2-G6: CPU, memory map, I/O, interrupts, timers, DMA, BIOS, backup memory, PPU backgrounds)
 | Suite | Result | Notes |
 |---|---|---|
 | jsmolka `arm.gba` | **pass** (r12 = 0 at the idle loop, 22,886 instructions) | gated, `jsmolka_cpu` |
 | jsmolka `thumb.gba` | **pass** (r7 = 0 at the idle loop, 22,946 instructions) | gated, `jsmolka_cpu` |
 | jsmolka `memory.gba` | **pass** (r12 = 0 at the idle loop, 22,538 instructions; mirrors, 8-bit video writes) | gated, `jsmolka_memory` |
-| jsmolka `bios.gba` | **recorded: fails test 3** (r12 = 3, 45,564 instructions). Tests 1-2 pass; test 3 needs the VBlank IRQ of the PPU (G6), test 4 then does not run. Owner-approved waiver 2026-11-27; G6 flips it to pass | recorded, `jsmolka_bios` |
+| jsmolka `bios.gba` | **pass** (r12 = 0, 45,939 instructions). Was recorded at test 3 until the PPU raised VBlank IRQs (G6) | gated, `jsmolka_bios` |
+| jsmolka `ppu/hello`, `stripes`, `shades` | **pass**: screen equals the owner-approved reference (2026-11-27) | gated, `jsmolka_screens` (gba-cli `--compare`, with must-fail controls) |
+| jsmolka CPU/memory/BIOS/save ROMs, screen | **pass**: all show the approved "All tests passed" screen | gated, `jsmolka_screens` |
+| Hand-assembled BG scenes (mode 3 fill, mode 4 gradient + frame select, text BG 4/8 bpp with flips, palette bank, scroll and a 512-wide map, affine identity / 2x / wrap, mode 5 frames and backdrop, priority, forced blank) | **pass** (pixel assertions) | gated, `ppu_render` |
+| Hand-assembled LCD timing (VBlank / HBlank / VCount IRQs per frame, LYC changed mid-frame, HBlank DMA on 160 lines, frame length) | **pass** | gated, `ppu_timing` |
 | Hand-assembled BIOS latch (tests 1-4 of `bios.asm` with a timer IRQ) | **pass** (0xE129F000, 0xE3A02004, 0xE25EF004, 0xE55EC002) | gated, `bios_swi` |
 | Hand-assembled SWIs (Div ARM/Thumb, CpuSet, IntrWait incl. nested SWI, Halt, SoftReset, warnings) | **pass** | gated, `bios_swi` |
 | Hand-assembled DMA (immediate DMA3 = 32 cycles before the next instruction; end IRQ) | **pass** | gated, `dma` |
@@ -92,7 +98,12 @@ per-ROM summaries printed by the sweeps:
 | FuzzARM `THUMB_Any.gba` | **pass** | recorded |
 | FuzzARM `FuzzARM.gba` (mixed) | **pass** | recorded |
 
-Not yet run (later phases): jsmolka `ppu/*` (G6), `nes` (G8).
+Not yet run (later phases): jsmolka `nes` (G8; it already shows "All tests passed" headlessly, unrecorded).
+**PPU simplification (G6, for G12 triage):** each visible line is drawn in one go at the start of its HBlank (cycle
+1006) from the registers and memory as they are then. Changes made in the middle of a line's drawing time are not
+seen; changes made by HBlank DMA or an HBlank IRQ apply from the next line (what per-line effects need). The HBlank
+IRQ fires on all 228 lines (GBATEK contradicts itself here). CPU stalls from PPU memory access are not modelled.
+Power-on BGxPA/PD = 0x100 (mGBA behaviour, GBATEK silent). Details: [log/gba-06.md](log/gba-06.md).
 Known CPU simplifications, none caught by any suite so far: the C flag after multiplies is left unchanged
 (GBATEK: "destroyed" on ARMv4, value undocumented); reading the SPSR in User/System returns the CPSR;
 condition code 0xF never executes. Details: [log/gba-02.md](log/gba-02.md).

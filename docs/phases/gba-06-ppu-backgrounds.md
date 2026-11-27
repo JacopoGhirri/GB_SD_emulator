@@ -74,11 +74,14 @@ the same seam is reused (`render_line`).
 - Do not draw the line at line end with end-of-line register values: use start of HBlank (task 2).
 
 ## Gate (definition of done)
-- [ ] All six modes verified by pixel assertions (task 7); jsmolka PPU ROMs approved by the owner and recorded.
-- [ ] Timing tests pass; `TEST-ONLY` VCOUNT stub and mode-4 renderer are gone; earlier ROM gates still pass.
-- [ ] Debug dumps work and are described in `gba-cli --help` and README ("Headless runner").
-- [ ] `STAND-IN(phase 6)` grep is empty; fmt, clippy, scoreboard green, Game Boy totals unchanged.
-- [ ] Owner reviewed screenshots (**owner-reported**); docs, log, checklist, tag `gba-phase-6-done`.
+Evidence for every line: [docs/log/gba-06.md](../log/gba-06.md) (2026-11-27).
+- [x] All six modes verified by pixel assertions (task 7, `tests/ppu_render.rs`); jsmolka PPU ROMs approved by the
+      owner and recorded (`tests/expected/gba/jsmolka/`, `gba-cli/tests/jsmolka_screens.rs`).
+- [x] Timing tests pass (`tests/ppu_timing.rs`, `ppu/tests.rs`); the phase-6 VCOUNT/DISPSTAT stand-ins are gone
+      (there never was a G2 mode-4 renderer: G2 chose register verdicts); earlier ROM gates still pass (bios now passes).
+- [x] Debug dumps work and are described in `gba-cli --help` and README ("Headless runner").
+- [x] `STAND-IN(phase 6)` grep is empty; fmt, clippy, scoreboard green, Game Boy totals unchanged.
+- [x] Owner reviewed screenshots (**owner-reported** 2026-11-27); docs, log, checklist, tag `gba-phase-6-done`.
 
 ## Out of scope
 Sprites, windows, blending, mosaic (G7), CPU/VRAM contention, mid-line effects, colour correction.

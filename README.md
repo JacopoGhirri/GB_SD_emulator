@@ -8,12 +8,13 @@ against (Blargg, Mooneye, acid2). The exact scoreboard, including what still fai
 [docs/ACCURACY.md](docs/ACCURACY.md).
 
 > **Status: Game Boy and Game Boy Color are finished and released** (git tag `game_boy_emulator_released`).
-> **Game Boy Advance support is in progress** (phase G5 done: the ARM7TDMI CPU runs headlessly on the real memory
+> **Game Boy Advance support is in progress** (phase G6 done: the ARM7TDMI CPU runs headlessly on the real memory
 > map with I/O registers, interrupts, timers, keypad, HALT, the four DMA channels, a high-level BIOS (system
-> calls in Rust; an own BIOS dump can be used instead) and SRAM, Flash and EEPROM saves, and passes the jsmolka
-> `arm`/`thumb`/`memory`/`save` and FuzzARM tests; there is no picture, sound or frontend support yet): it is a new
-> `gba-core` crate in this workspace, to be played through the same frontend. Headless runner:
-> `cargo run -p gba-cli -- run <rom> --frames N [--trace FILE] [--expect-reg rN=VALUE] [--save FILE.sav]`. The plan is in [docs/phases/](docs/phases/) (phases G0-G13) and
+> calls in Rust; an own BIOS dump can be used instead), SRAM, Flash and EEPROM saves, and the display: LCD timing
+> and backgrounds in all six video modes (text, rotation/scaling, bitmap). It passes the jsmolka
+> `arm`/`thumb`/`memory`/`bios`/`save`/`ppu` and FuzzARM tests; there are no sprites, sound or frontend support yet):
+> it is a new `gba-core` crate in this workspace, to be played through the same frontend. Headless runner:
+> see [below](#headless-runner). The plan is in [docs/phases/](docs/phases/) (phases G0-G13) and
 > the rules for the work are in [CLAUDE.md](CLAUDE.md). See [PROGRESS.md](PROGRESS.md) for the current phase; until it says otherwise `.gba` files are not supported.
 
 | Game list | dmg-acid2 | cgb-acid2 |
@@ -112,6 +113,20 @@ cargo run -p gb-cli -- run game.gb --frames 600 --compare expected.png
 cargo run -p gb-cli -- run --help                            # serial output, traces, WAV, input scripts, ...
 ```
 
+The Game Boy Advance runner (`gba-cli`, work in progress) works the same way and adds debug dumps,
+written after the run:
+
+```sh
+cargo run -p gba-cli -- run game.gba                         # print the header and backup type
+cargo run -p gba-cli -- run game.gba --frames 600 --screenshot out.png   # also --compare, --hash-at
+cargo run -p gba-cli -- run test.gba --frames 120 --expect-reg r12=0     # test-ROM verdict register
+cargo run -p gba-cli -- run game.gba --frames 600 --dump-layers dir/     # each BG layer + composite
+cargo run -p gba-cli -- run game.gba --frames 600 --dump-tiles t.png --palette 0 --bpp 4
+cargo run -p gba-cli -- run game.gba --frames 600 --dump-bgmap 0=map.png --dump-palette pal.png
+cargo run -p gba-cli -- run game.gba --frames 600 --dump-io --dump-mem 0x03000000:0x100
+cargo run -p gba-cli -- run --help                           # traces, save files, BIOS image, ...
+```
+
 ## Repository layout
 
 | Path | What is in it |
@@ -119,6 +134,7 @@ cargo run -p gb-cli -- run --help                            # serial output, tr
 | `crates/gb-core` | The emulator. Standard library only, no I/O. |
 | `crates/gb-cli` | Headless runner for tests, traces and screenshots. |
 | `crates/gb-sdl` | Desktop and Steam Deck frontend. |
+| `crates/gba-core`, `crates/gba-cli` | The Game Boy Advance core and its headless runner (in progress). |
 | `docs/ARCHITECTURE.md` | How it fits together; how to add a mapper or a test suite. |
 | `docs/ACCURACY.md` | Test scoreboard and what fails. |
 | `docs/STEAMDECK.md` | Setting it up on a Steam Deck. |
