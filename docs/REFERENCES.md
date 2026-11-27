@@ -78,7 +78,18 @@ mGBA (MPL-2.0), NanoBoyAdvance, no$gba. Last resort after GBATEK and the test RO
 | `nba-emu/hw-test` | not yet checked | not fetched; look in phase G12 | n/a |
 
 Both pins were confirmed with `git ls-remote` on 2026-11-22 (they matched the plan). Hashes are trust-on-first-use,
-computed on 2026-11-22.
+computed on 2026-11-22. Phase G2 (2026-11-27) added, at the same pins: the section sources of `arm.gba` and
+`thumb.gba` (`arm/conditions.asm` ... `arm/block_transfer.asm`, `thumb/logical.asm` ... `thumb/memory.asm`), so a
+failing test number can be looked up, and FuzzARM's `README.md` and `asm/run_tests.asm`, `asm/run_test_ARM.asm`,
+`asm/run_test_THUMB.asm` (read only, GPL-3.0, never copied into this repository).
+
+### How FuzzARM reports (read from the pinned `README.md` and `asm/run_tests.asm`, 2026-11-27)
+Each ROM runs 10,000 generated tests. All passed: it draws "End of testing" and parks in `mainloop: b mainloop`.
+First failure: it writes a report to EWRAM at `0x02000000` (word 0 = `'AAAA'` or `'TTTT'` for ARM/Thumb state, then
+the opcode text, the inputs r0-r2 and CPSR, the got r3/r4/CPSR and the expected r3/r4/CPSR; layout in the README),
+draws it in mode 4, and waits for a key press (`KEYINPUT`) before continuing. So a run with no keys held either
+reaches the self-branch (pass) or hangs with the report in EWRAM (first failure). No mode-4 renderer is needed.
+It touches only `DISPCNT` and `KEYINPUT` (README).
 
 ## How each jsmolka suite reports (read from the `.asm` sources, 2026-11-22)
 All jsmolka ROMs share `lib/macros.inc`. A test ROM keeps the **number of the first failed test in one register**
@@ -102,7 +113,9 @@ loop**. Quoted from `lib/macros.inc`: `movs r12, reg` / `beq .passed` / `bne .fa
 | `nes/nes.gba` | none | an NES emulator in a ROM; sources not fetched (only the `.gba`) | not read | not read |
 
 ### Decisions taken in G0 from the above
-- **G2 gets its verdict from the register, no `TEST-ONLY` mode-4 renderer is needed.** `gba-cli --expect-reg r12=0`
+- **G2 gets its verdict from the register, no `TEST-ONLY` mode-4 renderer is needed** (settled in G2: the harness
+  stops at the first unconditional branch-to-self, which in `arm.gba` and `thumb.gba` is only the `idle` loop, and
+  `m_vsync` runs against a `STAND-IN(phase 6)` cycle-derived `DISPSTAT`/`VCOUNT`). `gba-cli --expect-reg r12=0`
   (r7 for `thumb`) after enough instructions or frames (the idle loop is reached only after `m_vsync`, so G2 either
   needs a minimal `DISPSTAT` VBlank toggle, or stops when PC reaches `idle`: decide in G2; a run that stops *before*
   `eval` has the number of the failed test already in the register, `0` also means "not failed yet", so the harness

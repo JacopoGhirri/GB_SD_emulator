@@ -53,6 +53,24 @@ JSMOLKA_FILES=(
   "lib/macros.inc:25b0ff553c4ca99d76ec82c8c9db874e25d6eed58e2e69fa27f1a0fe7a8c46d4"
   "lib/header.asm:e9d1e8c7b6382eeb1b7059423ec365e32911f702eadfa51804a2119438a87357"
   "lib/text.asm:77e579d6cf0db182fd24e8d420c8c0a81592d78197e8fb06accc8bcfb43db17e"
+  # Section sources of arm.gba / thumb.gba (added in phase G2, hashed 2026-11-27): the failing
+  # test number points into one of these files.
+  "arm/conditions.asm:3f4c5835bca66647d45b2f7573bab80b64fb132334c67f97a11e892efefd1a62"
+  "arm/branches.asm:92ac6cd8ff9532c2cb0e5ccff183558e0ae5bc63eee6e2e0ad86af3ec0138786"
+  "arm/flags.asm:99721b1054668061c1287ff93479829bdd2ebffb706f6aed9200270457434f46"
+  "arm/shifts.asm:ebfb709bbb4e21273f067f510b8cb536a5df67701599fecbca10960ffcb2b8f0"
+  "arm/data_processing.asm:19fa7c26807bf83dababe46c76b120bc0f20adbb6c7fbf60fd900c6391698a0d"
+  "arm/psr_transfer.asm:d60520c2c3b104a009881bdc597b255af460a667b6fccf801a24aab5986b453c"
+  "arm/multiply.asm:8d751321327ba6104e94c1804f8976dbe126b14025d72a5b2f58a08facf2694a"
+  "arm/single_transfer.asm:b2ce52f89735c5571a41d0561f44fb908e927357a6e6228acc24119e21fc2a90"
+  "arm/halfword_transfer.asm:79a6e93c07c68ad1c8d23c72f08e6ddca7aac805a496770169fc859a34e8177f"
+  "arm/data_swap.asm:f7280d42f8a8533143b90ca1ffd5aa5cc689cc2dadd60010278e602ecf1ecb8e"
+  "arm/block_transfer.asm:0e6483405a80b6d36b6ac6bbe0543fe42822cc42bc288b96f64b45aae1676ccf"
+  "thumb/logical.asm:f3c70c79867ec57f0826f727246650ba12d1156085eb4e0678deed5177343f46"
+  "thumb/shifts.asm:cc7c8395c5e9abbb220f47af507d9256378a8186a0514b4c73add1dc12db5e70"
+  "thumb/arithmetic.asm:3da934b2b05f208c6ddea8617fa281845db09816b4e4c050990a2e0c0c82724f"
+  "thumb/branches.asm:69c6ce873b68beebcf1cea49a057ebc360d1539c8c112d607563757ed7414f60"
+  "thumb/memory.asm:250b5b0e4a616f2b836d8fe525df4092936a5992f8b2143c7784cdbe42a84e03"
 )
 FUZZARM_FILES=(
   "ARM_DataProcessing.gba:c9b96170c8a511eb3bb8adcf42fbf39eb51be09bbe0470150a51224238ea2f64"
@@ -60,6 +78,11 @@ FUZZARM_FILES=(
   "THUMB_DataProcessing.gba:ad48a27d7a956f703a8813358f61de866b0e9a9988fb5603c7b2af91d38b0adc"
   "THUMB_Any.gba:c89d9e0894d9ef5af5de6bf7819b32383acad535ec5ab8c7e5b4f6278dff34f6"
   "FuzzARM.gba:266e3d4f1dc231aadf9d296b13897cdc0de4c3cef73cf0c83806c0cef3422269"
+  # For reading only (phase G2): the README and the runner that writes the EWRAM failure dump.
+  "README.md:629ae941f088220d1cd4a6b0a338f6248fd14d65edd257ea2bf4c3fdc87eb7fb"
+  "asm/run_tests.asm:59a005b4bd60e1e3361978472d233e8a6d70eb13f8e34d91d76839e07612ee29"
+  "asm/run_test_ARM.asm:e751cadbd4ea13a2d6bf5a195987e094d1c5ba627f631f7116d9af6c08f31da4"
+  "asm/run_test_THUMB.asm:06a087a29e933dac908cc95733839e1a0dd75cb95a1823994368fc98b8da1165"
 )
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
