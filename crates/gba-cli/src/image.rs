@@ -1,5 +1,4 @@
 //! PNG I/O for screenshots and `--compare`. Pixels are the core's 0x00RRGGBB values.
-#![allow(dead_code)] // first used by --screenshot/--compare in phase G6
 
 use std::fs::File;
 use std::io::{BufReader, BufWriter};

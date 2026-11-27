@@ -2,10 +2,12 @@
 //! All file and terminal I/O lives here; `gba-core` never touches the filesystem.
 //!
 //! Phase G2: `--frames`, `--max-instructions`, `--trace` and `--expect-reg` work; phase G5 adds
-//! `--save` (load the battery backup before the run, write it atomically after). Every option
-//! that needs a later phase exits with code 2 and a message naming that phase. The CLI never
-//! prints made-up results.
+//! `--save` (load the battery backup before the run, write it atomically after); phase G6 adds
+//! screenshots, `--compare`, frame hashes and the debug dumps (`dump.rs`). Every option that needs
+//! a later phase exits with code 2 and a message naming that phase. The CLI never prints made-up
+//! results.
 
+mod dump;
 mod image;
 mod save;
 mod wav;
@@ -16,7 +18,7 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use clap::{Args, Parser, Subcommand};
-use gba_core::{BackupType, Bios, Cartridge, Gba, GbaConfig, CYCLES_PER_FRAME};
+use gba_core::{BackupType, Bios, Cartridge, Gba, GbaConfig};
 
 /// Exit codes. Distinct values make failures easy to tell apart in scripts and CI.
 const EXIT_OK: u8 = 0;
@@ -45,7 +47,7 @@ struct RunArgs {
     /// Path to a .gba ROM file.
     rom: PathBuf,
 
-    /// Stop after this many video frames.
+    /// Stop after this many video frames (a frame ends when VBlank starts).
     #[arg(long, value_name = "N")]
     frames: Option<u64>,
 
@@ -97,17 +99,60 @@ struct RunArgs {
     /// Load the battery backup from this file before running and write it after.
     #[arg(long, value_name = "FILE")]
     save: Option<PathBuf>,
+
+    /// After the run, write each background layer alone (bg0-3.png, transparent = magenta) and
+    /// the final frame (composite.png) into this directory.
+    #[arg(long, value_name = "DIR")]
+    dump_layers: Option<PathBuf>,
+
+    /// After the run, write all of VRAM as a tile atlas PNG (32 tiles per row).
+    #[arg(long, value_name = "FILE")]
+    dump_tiles: Option<PathBuf>,
+
+    /// Palette for --dump-tiles: 0-15 BG palettes, 16-31 OBJ palettes (4 bpp); at 8 bpp, 0-15 =
+    /// BG palette, 16-31 = OBJ palette.
+    #[arg(long, value_name = "N", default_value_t = 0, value_parser = clap::value_parser!(u8).range(0..32))]
+    palette: u8,
+
+    /// Colour depth for --dump-tiles.
+    #[arg(long, value_name = "4|8", default_value_t = 4, value_parser = parse_bpp)]
+    bpp: u8,
+
+    /// After the run, write the whole tile map of BG N (unscrolled) as a PNG, e.g. 2=map.png.
+    /// Repeatable.
+    #[arg(long, value_name = "N=FILE")]
+    dump_bgmap: Vec<String>,
+
+    /// After the run, write the 512 palette colours (16 per row, BG then OBJ) as a PNG.
+    #[arg(long, value_name = "FILE")]
+    dump_palette: Option<PathBuf>,
+
+    /// After the run, print the sprite attribute table.
+    #[arg(long)]
+    dump_oam: bool,
+
+    /// After the run, print every I/O register by name.
+    #[arg(long)]
+    dump_io: bool,
+
+    /// After the run, print a hex dump of memory, e.g. 0x03000000:0x100.
+    #[arg(long, value_name = "START:LEN")]
+    dump_mem: Option<String>,
+}
+
+fn parse_bpp(text: &str) -> Result<u8, String> {
+    match text {
+        "4" => Ok(4),
+        "8" => Ok(8),
+        _ => Err(format!("--bpp is 4 or 8, got '{text}'")),
+    }
 }
 
 /// The first requested option that needs emulation, with the phase that will provide it.
 /// Pure so it can be unit-tested; `None` means the request is just "print the header".
 fn first_unsupported(args: &RunArgs) -> Option<(&'static str, &'static str)> {
-    let checks: [(bool, &str, &str); 7] = [
-        (args.bios.is_some(), "--bios", "G4"),
-        (args.screenshot.is_some(), "--screenshot", "G6"),
-        (args.compare.is_some(), "--compare", "G6"),
-        (!args.screenshot_at.is_empty(), "--screenshot-at", "G6"),
-        (!args.hash_at.is_empty(), "--hash-at", "G6"),
+    let checks: [(bool, &str, &str); 3] = [
+        (args.dump_oam, "--dump-oam", "G7"),
         (args.input.is_some(), "--input", "G8"),
         (args.wav.is_some(), "--wav", "G9"),
     ];
@@ -159,7 +204,7 @@ fn parse_reg_check(text: &str) -> Result<RegCheck, String> {
 
 /// Run the machine with the requested limits; returns the exit code.
 fn emulate(gba: &mut Gba, args: &RunArgs, check: Option<&RegCheck>) -> Result<u8, String> {
-    let cycle_limit = args.frames.map(|f| f.saturating_mul(CYCLES_PER_FRAME));
+    let frame_limit = args.frames;
     let instruction_limit = args.max_instructions;
     let mut trace = match &args.trace {
         Some(path) => {
@@ -171,8 +216,16 @@ fn emulate(gba: &mut Gba, args: &RunArgs, check: Option<&RegCheck>) -> Result<u8
     };
     let mut instructions = 0u64;
     let mut idle = false;
+    let start_frames = gba.frames();
+    let mut frames_seen = 0u64;
     loop {
-        if cycle_limit.is_some_and(|c| gba.cycles() >= c)
+        // Per-frame outputs, once for each frame that has just completed.
+        let done = gba.frames() - start_frames;
+        while frames_seen < done {
+            frames_seen += 1;
+            frame_outputs(gba, args, frames_seen)?;
+        }
+        if frame_limit.is_some_and(|f| done >= f)
             || instruction_limit.is_some_and(|n| instructions >= n)
         {
             break;
@@ -193,7 +246,7 @@ fn emulate(gba: &mut Gba, args: &RunArgs, check: Option<&RegCheck>) -> Result<u8
     }
     let snapshot = gba.cpu_snapshot();
     println!(
-        "Ran:          {instructions} instructions, {} cycles, stopped at PC {:08X}",
+        "Ran:          {instructions} instructions, {frames_seen} frames, {} cycles, stopped at PC {:08X}",
         gba.cycles(),
         snapshot.regs[15]
     );
@@ -219,6 +272,74 @@ fn emulate(gba: &mut Gba, args: &RunArgs, check: Option<&RegCheck>) -> Result<u8
     Ok(EXIT_OK)
 }
 
+/// `--hash-at` and `--screenshot-at` for frame number `done` (counted from 1).
+fn frame_outputs(gba: &Gba, args: &RunArgs, done: u64) -> Result<(), String> {
+    if args.hash_at.contains(&done) {
+        println!("frame {done}: hash {:016x}", gba.framebuffer_hash());
+    }
+    if let (true, Some(dir)) = (args.screenshot_at.contains(&done), &args.screenshot_dir) {
+        let path = dir.join(format!("frame-{done}.png"));
+        image::write_png(&path, gba.framebuffer())
+            .map_err(|e| format!("writing {}: {e}", path.display()))?;
+        println!("screenshot written to {}", path.display());
+    }
+    Ok(())
+}
+
+/// Screenshot, comparison and dumps after the run; returns the exit status to merge.
+fn final_outputs(gba: &Gba, args: &RunArgs, dumps: &dump::DumpRequest) -> u8 {
+    let mut status = EXIT_OK;
+    if let Some(path) = &args.screenshot {
+        match image::write_png(path, gba.framebuffer()) {
+            Ok(()) => println!("screenshot written to {}", path.display()),
+            Err(e) => {
+                eprintln!("error: writing {}: {e}", path.display());
+                status = EXIT_FAILED;
+            }
+        }
+    }
+    for e in dump::write_dumps(gba, dumps) {
+        eprintln!("error: {e}");
+        status = EXIT_FAILED;
+    }
+    if let Some(path) = &args.compare {
+        match image::compare_with_png(path, gba.framebuffer()) {
+            Ok(0) => println!("compare passed: final frame matches {}", path.display()),
+            Ok(n) => {
+                eprintln!("compare FAILED: {n} pixels differ from {}", path.display());
+                status = EXIT_FAILED;
+            }
+            Err(e) => {
+                eprintln!("error: comparing with {}: {e}", path.display());
+                status = EXIT_FAILED;
+            }
+        }
+    }
+    status
+}
+
+/// The dump options, parsed (pure, so it can be unit-tested).
+fn dump_request(args: &RunArgs) -> Result<dump::DumpRequest, String> {
+    Ok(dump::DumpRequest {
+        layers_dir: args.dump_layers.clone(),
+        tiles: args.dump_tiles.clone(),
+        tiles_palette: usize::from(args.palette),
+        tiles_bpp8: args.bpp == 8,
+        bgmaps: args
+            .dump_bgmap
+            .iter()
+            .map(|t| dump::parse_bgmap(t))
+            .collect::<Result<_, _>>()?,
+        palette: args.dump_palette.clone(),
+        io: args.dump_io,
+        mem: args
+            .dump_mem
+            .as_deref()
+            .map(dump::parse_mem_range)
+            .transpose()?,
+    })
+}
+
 fn run(args: RunArgs) -> ExitCode {
     if let Some((option, phase)) = first_unsupported(&args) {
         eprintln!("{option} is not implemented until phase {phase}");
@@ -231,9 +352,28 @@ fn run(args: RunArgs) -> ExitCode {
             return ExitCode::from(EXIT_FAILED);
         }
     };
-    let wants_run = args.trace.is_some() || check.is_some();
+    let dumps = match dump_request(&args) {
+        Ok(d) => d,
+        Err(e) => {
+            eprintln!("{e}");
+            return ExitCode::from(EXIT_FAILED);
+        }
+    };
+    if !args.screenshot_at.is_empty() && args.screenshot_dir.is_none() {
+        eprintln!("--screenshot-at needs --screenshot-dir");
+        return ExitCode::from(EXIT_FAILED);
+    }
+    let wants_run = args.trace.is_some()
+        || check.is_some()
+        || args.screenshot.is_some()
+        || args.compare.is_some()
+        || !args.hash_at.is_empty()
+        || !args.screenshot_at.is_empty();
     if wants_run && args.frames.is_none() && args.max_instructions.is_none() {
-        eprintln!("--trace and --expect-reg need a limit: --frames N or --max-instructions N");
+        eprintln!(
+            "--trace, --expect-reg, screenshots, --compare and hashes need a limit: \
+             --frames N or --max-instructions N"
+        );
         return ExitCode::from(EXIT_FAILED);
     }
     let bytes = match std::fs::read(&args.rom) {
@@ -253,7 +393,17 @@ fn run(args: RunArgs) -> ExitCode {
     let header = cart.header().clone();
     let rom_size = cart.rom().len();
     let backup = cart.backup_type();
-    let mut gba = Gba::new(cart, GbaConfig { bios: Bios::Hle });
+    let bios = match &args.bios {
+        Some(path) => match std::fs::read(path) {
+            Ok(image) => Bios::Image(image),
+            Err(e) => {
+                eprintln!("cannot read {}: {e}", path.display());
+                return ExitCode::from(EXIT_FAILED);
+            }
+        },
+        None => Bios::Hle,
+    };
+    let mut gba = Gba::new(cart, GbaConfig { bios });
 
     println!("ROM:          {}", args.rom.display());
     println!("Title:        {}", header.title);
@@ -276,16 +426,18 @@ fn run(args: RunArgs) -> ExitCode {
             return ExitCode::from(EXIT_FAILED);
         }
     }
-    if args.frames.is_none() && args.max_instructions.is_none() {
-        return ExitCode::from(EXIT_OK);
-    }
-    let code = match emulate(&mut gba, &args, check.as_ref()) {
-        Ok(code) => code,
-        Err(e) => {
-            eprintln!("{e}");
-            EXIT_FAILED
+    let mut code = EXIT_OK;
+    if args.frames.is_some() || args.max_instructions.is_some() {
+        match emulate(&mut gba, &args, check.as_ref()) {
+            Ok(c) => code = c,
+            Err(e) => {
+                eprintln!("{e}");
+                code = EXIT_FAILED;
+            }
         }
-    };
+    }
+    // Dumps also work without a run: they then show the post-boot state.
+    code = code.max(final_outputs(&gba, &args, &dumps));
     for warning in gba.take_warnings() {
         println!("warning: {warning}");
     }
@@ -367,6 +519,57 @@ mod tests {
         ]);
         assert_eq!(first_unsupported(&g2), None);
         assert_eq!(first_unsupported(&args(&["--save", "s.sav"])), None);
+        let g6 = args(&[
+            "--bios",
+            "b.bin",
+            "--screenshot",
+            "o.png",
+            "--compare",
+            "r.png",
+            "--hash-at",
+            "1,2",
+            "--screenshot-at",
+            "3",
+            "--dump-layers",
+            "d",
+            "--dump-tiles",
+            "t.png",
+            "--dump-bgmap",
+            "0=m.png",
+            "--dump-palette",
+            "p.png",
+            "--dump-io",
+            "--dump-mem",
+            "0:4",
+        ]);
+        assert_eq!(first_unsupported(&g6), None);
+    }
+
+    #[test]
+    fn dump_options_parse() {
+        let a = args(&[
+            "--dump-bgmap",
+            "1=a.png",
+            "--dump-bgmap",
+            "3=b.png",
+            "--dump-mem",
+            "0x02000000:16",
+            "--palette",
+            "17",
+            "--bpp",
+            "8",
+        ]);
+        let d = dump_request(&a).unwrap();
+        assert_eq!(d.bgmaps.len(), 2);
+        assert_eq!(d.bgmaps[1].bg, 3);
+        assert_eq!(d.mem.map(|m| m.start), Some(0x0200_0000));
+        assert!(d.tiles_bpp8);
+        assert_eq!(d.tiles_palette, 17);
+        assert!(dump_request(&args(&["--dump-bgmap", "9=x.png"])).is_err());
+        let argv = ["gba-cli", "run", "x.gba", "--bpp", "2"];
+        assert!(Cli::try_parse_from(argv).is_err());
+        let argv = ["gba-cli", "run", "x.gba", "--palette", "32"];
+        assert!(Cli::try_parse_from(argv).is_err());
     }
 
     #[test]
@@ -393,12 +596,8 @@ mod tests {
 
     #[test]
     fn every_emulation_option_is_reported_with_its_phase() {
-        let cases: [(&[&str], &str, &str); 7] = [
-            (&["--bios", "b.bin"], "--bios", "G4"),
-            (&["--screenshot", "o.png"], "--screenshot", "G6"),
-            (&["--compare", "r.png"], "--compare", "G6"),
-            (&["--screenshot-at", "1,2"], "--screenshot-at", "G6"),
-            (&["--hash-at", "1,2"], "--hash-at", "G6"),
+        let cases: [(&[&str], &str, &str); 3] = [
+            (&["--dump-oam"], "--dump-oam", "G7"),
             (&["--input", "i.txt"], "--input", "G8"),
             (&["--wav", "o.wav"], "--wav", "G9"),
         ];
