@@ -27,13 +27,14 @@
 //!
 //! # Event horizon (CLAUDE.md 4.2)
 //! `tick` only adds cycles and compares against `next_event`, the cycle of the earliest scheduled
-//! component event (today: timer overflows). Invariants:
+//! component event (timer overflows and the PPU's two events per line). Invariants:
 //! 1. Every event at or before `cycles` has been processed when `tick` returns, at its exact cycle.
 //! 2. Only `run_events` and `reschedule` write `next_event`.
-//! 3. Any register write that can change a schedule (TMxCNT_H, today) calls `reschedule`.
+//! 3. Any register write that can change a schedule (TMxCNT_H) calls `reschedule`. (PPU events
+//!    are fixed in time: no register moves them.)
 //! 4. After `load_state`, `next_event` is recomputed (it is derived, never saved).
-//! 5. DMA needs no event of its own: triggers (register writes, VBlank/HBlank calls) mark
-//!    channels active, and `Gba::step` runs active channels at the next instruction boundary
+//! 5. DMA needs no event of its own: triggers (register writes, the PPU's VBlank/HBlank events)
+//!    mark channels active, and `Gba::step` runs active channels at the next instruction boundary
 //!    ([`Bus::run_dma`]), before the CPU and before interrupts.
 //!
 //! # Backup memory (phase G5)
@@ -42,14 +43,16 @@
 //! are routed *before* the address is aligned (`backup_port`), because the SRAM width rules use
 //! the exact address. Chip logic lives in `cartridge/`.
 //!
-//! The PPU timing below (VCOUNT, DISPSTAT flags) is derived from the cycle count, not scheduled:
-//! STAND-IN(phase 6) until the PPU exists.
+//! # Video (phase G6)
+//! The PPU (`ppu/`) owns palette RAM, VRAM, OAM and the LCD registers 0x000-0x057; this file
+//! still decides their mirrors, widths and register masks, then forwards to it.
 
 use crate::cartridge::{BackupMemory, Cartridge};
-use crate::dma::{self, Dma, Timing, UnitEnd};
+use crate::dma::{self, Dma, UnitEnd};
 use crate::interrupts::{Interrupts, Irq};
 use crate::io::{self, HalfInfo, IO_SIZE, MEMCNT_MIRROR_MASK};
 use crate::keypad::Keypad;
+use crate::ppu::{self, Ppu, LCD_REGS_END, OAM_SIZE, PALETTE_SIZE};
 use crate::state::{StateError, StateReader, StateWriter};
 use crate::timer::{Timers, TIMER_COUNT};
 
@@ -115,9 +118,6 @@ pub const BIOS_SIZE: usize = 16 * 1024;
 const EWRAM_START: u32 = REGION_EWRAM << 24;
 const EWRAM_SIZE: usize = 256 * 1024;
 const IWRAM_SIZE: usize = 32 * 1024;
-const PALETTE_SIZE: usize = 1024;
-const VRAM_SIZE: usize = 96 * 1024;
-const OAM_SIZE: usize = 1024;
 /// The ROM window of each wait-state region is 32 MiB.
 const ROM_WINDOW_MASK: u32 = 0x01FF_FFFF;
 /// The GamePak bus forces a non-sequential access at the start of each 128 KiB block of ROM
@@ -158,21 +158,10 @@ pub const REG_SOUNDBIAS: u32 = io::SOUNDBIAS.addr;
 pub const REG_MEMCNT: u32 = io::MEMCNT.addr;
 /// HALTCNT bit 7: stop mode instead of halt.
 const HALTCNT_STOP: u16 = 0x80 << 8;
-/// DISPCNT bits 0-2: the video mode; modes 3-5 are bitmap modes.
-const DISPCNT_MODE: u16 = 0x7;
+/// Modes 3-5 (DISPCNT bits 0-2) are the bitmap modes.
 const FIRST_BITMAP_MODE: u16 = 3;
 
-// Display timing (GBATEK "LCD Dimensions and Timings"): 1232 cycles per line, 228 lines.
-pub const CYCLES_PER_LINE: u64 = 1232;
-pub const LINES_PER_FRAME: u64 = 228;
-pub const CYCLES_PER_FRAME: u64 = CYCLES_PER_LINE * LINES_PER_FRAME;
-const VISIBLE_LINES: u64 = 160;
-/// GBATEK "LCD I/O Interrupts and Status": the H-Blank flag is 0 for the first 1006 cycles.
-const HBLANK_FLAG_START: u64 = 1006;
-const DISPSTAT_VBLANK: u16 = 1 << 0;
-const DISPSTAT_HBLANK: u16 = 1 << 1;
-const DISPSTAT_VCOUNT_MATCH: u16 = 1 << 2;
-const DISPSTAT_FLAGS: u16 = 0x7;
+pub use ppu::{CYCLES_PER_FRAME, CYCLES_PER_LINE};
 
 /// GBATEK "GBA System Control": first-access wait states selected by WAITCNT (0..3).
 const FIRST_ACCESS_WAITS: [u32; 4] = [4, 3, 2, 8];
@@ -249,9 +238,8 @@ pub struct Bus {
     /// STAND-IN(phase 12): bit 0 (disable WRAM) and bit 5 (256K EWRAM off = 32K mirror) are
     /// stored without effect; no game is expected to change them.
     memcnt: u32,
-    palette: Vec<u8>,
-    vram: Vec<u8>,
-    oam: Vec<u8>,
+    /// Display: LCD registers, timing, renderer, and the video memories.
+    pub(crate) ppu: Ppu,
     pub(crate) interrupts: Interrupts,
     keypad: Keypad,
     timers: Timers,
@@ -302,9 +290,7 @@ impl Bus {
             io: io_storage,
             io_table: io::half_table(),
             memcnt: io::MEMCNT.reset,
-            palette: vec![0; PALETTE_SIZE],
-            vram: vec![0; VRAM_SIZE],
-            oam: vec![0; OAM_SIZE],
+            ppu: Ppu::new(),
             interrupts: Interrupts::new(),
             keypad: Keypad::new(),
             timers: Timers::new(),
@@ -316,7 +302,7 @@ impl Bus {
             bios_latch: 0,
             pc_in_bios: false,
             cycles: 0,
-            next_event: u64::MAX,
+            next_event: ppu::HBLANK_START_CYCLE,
             warnings: Vec::new(),
             warned: Vec::new(),
             stop_warned: false,
@@ -352,16 +338,16 @@ impl Bus {
         self.power = Power::Running;
     }
 
-    /// Cycles a halted CPU may skip: up to the next scheduled event, and never past the next
-    /// scanline boundary (so the derived VCOUNT and `run_frame`'s frame boundary stay exact).
+    /// Cycles a halted CPU may skip: up to the next scheduled event (the PPU always has one
+    /// within a scanline, so this is never more than 1232).
     pub fn cycles_to_next_event(&self) -> u32 {
         #[cfg(test)]
         if self.reference.is_some() {
             return 1; // the slow reference idles cycle by cycle
         }
-        let to_line = CYCLES_PER_LINE - self.cycles % CYCLES_PER_LINE;
-        let to_event = self.next_event.saturating_sub(self.cycles).max(1);
-        to_line.min(to_event) as u32
+        self.next_event
+            .saturating_sub(self.cycles)
+            .clamp(1, CYCLES_PER_LINE) as u32
     }
 
     pub fn take_warnings(&mut self) -> Vec<String> {
@@ -421,6 +407,10 @@ impl Bus {
             for _ in 0..cycles {
                 self.cycles += 1;
                 reference.step_cycle(self.cycles, &mut self.interrupts);
+                // The PPU's events are exact by construction; checking every cycle keeps the
+                // reference independent of the horizon.
+                self.ppu
+                    .run_until(self.cycles, &mut self.interrupts, &mut self.dma);
             }
             return;
         }
@@ -438,6 +428,8 @@ impl Bus {
     fn run_events(&mut self) {
         // Phase G9 hook: the returned overflow bits will clock the sound FIFOs.
         let _overflowed = self.timers.run_until(self.cycles, &mut self.interrupts);
+        self.ppu
+            .run_until(self.cycles, &mut self.interrupts, &mut self.dma);
         self.reschedule();
     }
 
@@ -446,7 +438,7 @@ impl Bus {
         if self.reference.is_some() {
             return;
         }
-        self.next_event = self.timers.next_event();
+        self.next_event = self.timers.next_event().min(self.ppu.next_event());
     }
 
     /// Cycles for one access (GBATEK "Address Bus Width and CPU Read/Write Access Widths"):
@@ -696,9 +688,9 @@ impl Bus {
             Region::Ewram => le(&self.ewram),
             Region::Iwram => le(&self.iwram),
             Region::Io => self.io_peek16(off as u32),
-            Region::Palette => le(&self.palette),
-            Region::Vram => le(&self.vram),
-            Region::Oam => le(&self.oam),
+            Region::Palette => le(&self.ppu.palette),
+            Region::Vram => le(&self.ppu.vram),
+            Region::Oam => le(&self.ppu.oam),
             Region::Rom(_) if self.in_eeprom_window(addr) => u16::from(self.backup.eeprom_peek()),
             Region::Rom(_) => match self.cart.rom().get(off..off + 2) {
                 Some(b) => u16::from_le_bytes([b[0], b[1]]),
@@ -737,7 +729,7 @@ impl Bus {
 
     /// End of BG VRAM: bitmap modes give the background 0x14000 bytes.
     fn vram_bg_end(&self) -> usize {
-        if self.io_half(REG_DISPCNT) & DISPCNT_MODE >= FIRST_BITMAP_MODE {
+        if self.ppu.mode() >= FIRST_BITMAP_MODE {
             VRAM_BG_END_BITMAP
         } else {
             VRAM_BG_END_TILED
@@ -751,9 +743,9 @@ impl Bus {
         let mem = match region {
             Region::Ewram => &mut self.ewram,
             Region::Iwram => &mut self.iwram,
-            Region::Palette => &mut self.palette,
-            Region::Vram => &mut self.vram,
-            Region::Oam => &mut self.oam,
+            Region::Palette => &mut self.ppu.palette,
+            Region::Vram => &mut self.ppu.vram,
+            Region::Oam => &mut self.ppu.oam,
             Region::Io => {
                 self.io_write16(off as u32, value, lanes);
                 return;
@@ -773,6 +765,31 @@ impl Bus {
     fn set_io_half(&mut self, reg: u32, value: u16) {
         let r = reg as usize;
         self.io[r..r + 2].copy_from_slice(&value.to_le_bytes());
+    }
+
+    /// The value a debug dump shows for `reg` (up to its first 4 bytes): readable halves as a CPU
+    /// read sees them, write-only halves as last written. No side effects.
+    pub fn debug_io_value(&self, reg: &io::IoReg) -> u32 {
+        let start = reg.addr & !1;
+        let mut value = 0u32;
+        for (i, off) in (start..reg.addr + reg.size.min(4)).step_by(2).enumerate() {
+            let half = match self.io_read16(off) {
+                Some(v) => v,
+                None if off < LCD_REGS_END => self.ppu.reg(off),
+                None if (off as usize) < IO_SIZE => self.io_half(off),
+                None => 0,
+            };
+            value |= u32::from(half) << (16 * i);
+        }
+        // Byte registers in the upper lane of their halfword (HALTCNT).
+        let lane = (reg.addr & 1) * 8;
+        let bits = reg.size.min(4) * 8;
+        let mask = if bits >= 32 {
+            u32::MAX
+        } else {
+            (1 << bits) - 1
+        };
+        (value >> lane) & mask
     }
 
     fn is_memcnt(off: u32) -> bool {
@@ -803,8 +820,7 @@ impl Bus {
             return None;
         }
         let value = match off {
-            REG_DISPSTAT => self.dispstat(),
-            REG_VCOUNT => self.vcount() as u16,
+            o if o < LCD_REGS_END => self.ppu.read_reg(o),
             REG_KEYINPUT => self.keypad.keyinput(),
             REG_KEYCNT => self.keypad.keycnt(),
             REG_IE => self.interrupts.ie,
@@ -859,6 +875,11 @@ impl Bus {
         // Merge the written bytes into the current (writable) value.
         let merge = |old: u16| (old & !lanes) | (value & lanes);
         match off {
+            o if o < LCD_REGS_END => {
+                let mask = lanes & info.write_mask;
+                let new = (self.ppu.reg(o) & !mask) | (value & mask);
+                self.ppu.write_reg(o, new, now, &mut self.interrupts);
+            }
             // IF: writing 1 acknowledges; only the bytes actually written count.
             REG_IF => self.interrupts.acknowledge(value & lanes),
             REG_IE => {
@@ -972,18 +993,6 @@ impl Bus {
         self.dma.active()
     }
 
-    /// Start the channels waiting for VBlank. STAND-IN(phase 6): the PPU's timing state machine
-    /// calls this at the start of VBlank; until it exists only tests do.
-    pub fn dma_on_vblank(&mut self) {
-        self.dma.trigger(Timing::VBlank);
-    }
-
-    /// Start the channels waiting for HBlank. STAND-IN(phase 6): the PPU calls this at the start
-    /// of HBlank on visible lines only; until it exists only tests do.
-    pub fn dma_on_hblank(&mut self) {
-        self.dma.trigger(Timing::HBlank);
-    }
-
     /// Run DMA until no channel is active. The CPU is paused meanwhile (GBATEK); a trigger that
     /// fires during the transfer (from an event inside `tick`) takes over at the next unit if
     /// its channel has a higher priority, because every unit picks the highest active channel.
@@ -1071,39 +1080,12 @@ impl Bus {
         self.set_io_half(REG_SOUNDBIAS, soundbias);
     }
 
-    /// STAND-IN(phase 6): a free-running line counter derived from the cycle count, so code that
-    /// waits for VBlank (jsmolka's `m_vsync`) can run before the PPU exists.
-    fn vcount(&self) -> u64 {
-        (self.cycles % CYCLES_PER_FRAME) / CYCLES_PER_LINE
-    }
-
-    /// STAND-IN(phase 6): flags computed from the same counter; the writable bits are stored.
-    fn dispstat(&self) -> u16 {
-        let line = self.vcount();
-        let dot = self.cycles % CYCLES_PER_LINE;
-        let mut flags = 0;
-        // VBlank flag: lines 160..226, not 227 (GBATEK "LCD I/O Interrupts and Status").
-        if (VISIBLE_LINES..LINES_PER_FRAME - 1).contains(&line) {
-            flags |= DISPSTAT_VBLANK;
-        }
-        if dot >= HBLANK_FLAG_START {
-            flags |= DISPSTAT_HBLANK;
-        }
-        let stored = self.io_half(REG_DISPSTAT);
-        if u64::from(stored >> 8) == line {
-            flags |= DISPSTAT_VCOUNT_MATCH;
-        }
-        (stored & !DISPSTAT_FLAGS) | flags
-    }
-
     pub fn save_state(&self, w: &mut StateWriter) {
         w.bytes(&self.ewram);
         w.bytes(&self.iwram);
         w.bytes(&self.io);
         w.u32(self.memcnt);
-        w.bytes(&self.palette);
-        w.bytes(&self.vram);
-        w.bytes(&self.oam);
+        self.ppu.save_state(w);
         self.interrupts.save_state(w);
         self.keypad.save_state(w);
         self.timers.save_state(w);
@@ -1122,9 +1104,7 @@ impl Bus {
         r.bytes(&mut self.iwram)?;
         r.bytes(&mut self.io)?;
         self.memcnt = r.u32()? & io::MEMCNT.write_mask;
-        r.bytes(&mut self.palette)?;
-        r.bytes(&mut self.vram)?;
-        r.bytes(&mut self.oam)?;
+        self.ppu.load_state(r)?;
         self.interrupts.load_state(r)?;
         self.keypad.load_state(r)?;
         self.timers.load_state(r)?;
@@ -1149,6 +1129,8 @@ impl Bus {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::dma::Timing;
+    use crate::ppu::{DISPSTAT_HBLANK, DISPSTAT_VBLANK};
 
     const IO: u32 = 0x0400_0000;
 
@@ -1434,15 +1416,45 @@ mod tests {
     }
 
     #[test]
-    fn vblank_flag_follows_the_cycle_counter() {
+    fn the_ppu_drives_dispstat_vcount_irqs_and_dma() {
         let mut b = bus();
-        assert_eq!(b.peek16(IO + 4) & DISPSTAT_VBLANK, 0);
-        b.tick((CYCLES_PER_LINE * 160) as u32);
-        assert_eq!(b.peek16(IO + 6), 160);
-        assert_ne!(b.peek16(IO + 4) & DISPSTAT_VBLANK, 0);
+        // VBlank + HBlank IRQ enables; DISPSTAT's flag bits are read-only.
+        b.write16(IO + REG_DISPSTAT, 0x0018 | 0x7, Access::N);
+        assert_eq!(
+            b.peek16(IO + REG_DISPSTAT) & 0x7,
+            0x4,
+            "only the LYC=0 match"
+        );
+        // A VBlank DMA: one halfword from EWRAM to IWRAM.
+        b.write16(0x0200_0000, 0xCAFE, Access::N);
+        program_dma(
+            &mut b,
+            1,
+            0x0200_0000,
+            0x0300_0000,
+            1,
+            dma::CNT_ENABLE | 1 << 12,
+        );
+        let now = b.cycles();
+        b.tick((ppu::HBLANK_START_CYCLE - now) as u32);
+        assert_ne!(b.peek16(IO + REG_DISPSTAT) & DISPSTAT_HBLANK, 0);
+        assert_eq!(b.interrupts.if_, Irq::HBlank.bit());
+        b.tick((CYCLES_PER_LINE * 160 - ppu::HBLANK_START_CYCLE) as u32);
+        assert_eq!(b.peek16(IO + REG_VCOUNT), 160);
+        assert_ne!(b.peek16(IO + REG_DISPSTAT) & DISPSTAT_VBLANK, 0);
+        assert_ne!(b.interrupts.if_ & Irq::VBlank.bit(), 0);
+        assert!(b.dma_active(), "VBlank DMA started");
+        b.run_dma();
+        assert_eq!(b.peek16(0x0300_0000), 0xCAFE);
         b.tick((CYCLES_PER_LINE * 67) as u32);
-        assert_eq!(b.peek16(IO + 6), 227);
-        assert_eq!(b.peek16(IO + 4) & DISPSTAT_VBLANK, 0, "not in line 227");
+        assert_eq!(b.peek16(IO + REG_VCOUNT), 227);
+        assert_eq!(
+            b.peek16(IO + REG_DISPSTAT) & DISPSTAT_VBLANK,
+            0,
+            "not in line 227"
+        );
+        b.tick(CYCLES_PER_LINE as u32);
+        assert_eq!(b.peek16(IO + REG_VCOUNT), 0, "wraps to line 0");
     }
 
     /// Program channel `n` through the I/O registers, as the CPU would.
@@ -1553,7 +1565,7 @@ mod tests {
             ENABLE_WORD | dma::CNT_REPEAT | hblank | reload,
         );
         assert_eq!(b.dma.highest_active(), Some(3), "armed, not active");
-        b.dma_on_hblank();
+        b.dma.trigger(Timing::HBlank);
         assert_eq!(b.dma.highest_active(), Some(0), "pre-empts DMA3");
         assert!(b.dma_step_unit());
         assert_eq!(b.peek32(0x0300_0100), 4);
@@ -1561,7 +1573,7 @@ mod tests {
         assert_eq!(b.dma.channels[3].remaining, 6, "DMA3 paused meanwhile");
         b.run_dma();
         assert_eq!(b.peek32(0x0300_001C), 7, "DMA3 resumed and finished");
-        b.dma_on_hblank();
+        b.dma.trigger(Timing::HBlank);
         b.run_dma();
         assert_eq!(
             b.peek32(0x0300_0100),
@@ -1692,6 +1704,8 @@ mod tests {
         b.write32(0x0200_0000, 1, Access::N);
         b.write32(0x0300_0000, 2, Access::N);
         b.write32(0x0600_0000, 3, Access::N);
+        b.write16(0x0500_0000, 0x7FFF, Access::N);
+        b.write16(IO + REG_DISPSTAT, 0x3318, Access::N); // LYC 0x33, VBlank+HBlank IRQ enables
         b.write32(IO + REG_TM0CNT_L, 0x0081_8000, Access::N); // F/64, running
         b.write16(IO + REG_IE, 0x0008, Access::N);
         b.write32(IO + REG_MEMCNT, 0x0E00_0020, Access::N);
@@ -1699,7 +1713,7 @@ mod tests {
         b.fetch32(0x0300_0000, Access::N);
         b.set_keys(5);
         b.write8(IO + REG_POSTFLG + 1, 0, Access::N);
-        b.tick(1000);
+        b.tick(60_000); // line 48, mid-draw
         let mut w = StateWriter::new();
         b.save_state(&mut w);
         let bytes = w.into_bytes();
@@ -1714,6 +1728,8 @@ mod tests {
             IO + REG_MEMCNT,
             IO + REG_KEYCNT,
             IO + REG_KEYINPUT,
+            IO + REG_DISPSTAT, // DISPSTAT flags + VCOUNT, mid-line
+            0x0500_0000,
             0x0100_0000, // open bus
         ] {
             assert_eq!(back.peek32(addr), b.peek32(addr), "{addr:#x}");

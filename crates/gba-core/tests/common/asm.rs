@@ -148,6 +148,48 @@ impl Asm {
         self.raw(0xE580_0000 | rn << 16 | rd << 12 | (off & 0xFFF))
     }
 
+    /// `strh rd, [rn, #off]` (off < 256).
+    pub fn strh(&mut self, rd: u32, rn: u32, off: u32) -> &mut Self {
+        self.raw(0xE1C0_00B0 | rn << 16 | rd << 12 | (off & 0xF0) << 4 | (off & 0xF))
+    }
+
+    /// Store the 16-bit `value` at `addr` (uses r11 and r12).
+    pub fn store16(&mut self, addr: u32, value: u16) -> &mut Self {
+        self.ldr_const(11, addr);
+        self.ldr_const(12, u32::from(value));
+        self.strh(12, 11, 0)
+    }
+
+    /// Store the 32-bit `value` at `addr` (uses r11 and r12).
+    pub fn store32(&mut self, addr: u32, value: u32) -> &mut Self {
+        self.ldr_const(11, addr);
+        self.ldr_const(12, value);
+        self.str(12, 11, 0)
+    }
+
+    /// Copy `words` words from the data blob at `data_off` to `dst` with an immediate 32-bit
+    /// DMA3 (uses r11 and r12). `fixed_source` repeats the first word (a fill).
+    pub fn dma3_copy(
+        &mut self,
+        data_off: u32,
+        dst: u32,
+        words: u32,
+        fixed_source: bool,
+    ) -> &mut Self {
+        const DMA3SAD: u32 = 0x0400_00D4;
+        // DMA3CNT_H: enable, 32-bit units, source fixed (bits 7-8 = 2) or incrementing.
+        let cnt_h: u32 = 0x8400 | if fixed_source { 0x0100 } else { 0 };
+        self.ldr_const(11, DMA3SAD);
+        self.ldr_data(12, data_off);
+        self.str(12, 11, 0);
+        self.ldr_const(12, dst);
+        self.str(12, 11, 4);
+        self.ldr_const(12, cnt_h << 16 | (words & 0xFFFF));
+        self.str(12, 11, 8);
+        // The DMA runs at the next instruction boundary.
+        self.nop()
+    }
+
     /// `ldrh rd, [rn]`.
     pub fn ldrh(&mut self, rd: u32, rn: u32) -> &mut Self {
         self.raw(0xE1D0_00B0 | rn << 16 | rd << 12)

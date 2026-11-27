@@ -72,8 +72,14 @@ pub fn register_ram_reset(bus: &mut Bus, flags: u32) {
             continue;
         }
         for off in (reg.addr..reg.addr + reg.size.max(2)).step_by(2) {
-            // IF acknowledges with ones: "reset" means clearing every pending request.
-            let value = if off == REG_IF { 0xFFFF } else { 0 };
+            // IF acknowledges with ones: "reset" means clearing every pending request. Other
+            // registers get their power-on value (zero except BGxPA/PD = 0x100; unverified).
+            let shift = (off - reg.addr) % 4 * 8;
+            let value = if off == REG_IF {
+                0xFFFF
+            } else {
+                (reg.reset >> shift) as u16
+            };
             bus.io_reset_write(off, value);
         }
     }

@@ -129,4 +129,6 @@ Change one only with a dated note here saying why.
   and Flash-ID decisions (G5 log, decisions 1-2).
 
 ## Next (resume here)
-1. Read `docs/phases/gba-06-ppu-backgrounds.md` and start G6.
+1. G6 in progress: PPU timing, LCD registers, background renderer (modes 0-5), pixel and timing tests
+   done (jsmolka `bios` now passes). Remaining: gba-cli screenshots and debug dumps, jsmolka screenshot
+   approvals by the owner, docs and gate.

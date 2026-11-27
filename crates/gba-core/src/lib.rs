@@ -2,9 +2,10 @@
 //!
 //! Public API of CLAUDE.md section 4.1. The ARM7TDMI CPU (phase G2) runs on a cycle-accounted
 //! bus with the real memory map, I/O registers, interrupts, timers, keypad and HALT (phase G3),
-//! the four DMA channels and the high-level BIOS (SWI services in Rust, phase G4), and the
-//! cartridge backup chips: SRAM, Flash and EEPROM (phase G5); every
-//! `STAND-IN(phase N)` is replaced by the phase named in its tag.
+//! the four DMA channels and the high-level BIOS (SWI services in Rust, phase G4), the
+//! cartridge backup chips: SRAM, Flash and EEPROM (phase G5), and the PPU's display timing and
+//! background renderer, modes 0-5 (phase G6); every `STAND-IN(phase N)` is replaced by the phase
+//! named in its tag.
 
 mod bios;
 pub mod bus;
@@ -14,11 +15,14 @@ pub mod dma;
 pub mod interrupts;
 pub mod io;
 pub mod keypad;
+pub mod ppu;
 pub mod state;
 pub mod timer;
 
 pub use bus::{CYCLES_PER_FRAME, CYCLES_PER_LINE};
 pub use cartridge::{BackupType, Cartridge, CartridgeError, Header, SaveError};
+pub use io::IoReg;
+pub use ppu::debug::{DebugImage, DEBUG_TRANSPARENT};
 pub use state::StateError;
 
 use bus::{Bus, Power};
@@ -118,8 +122,6 @@ pub struct Gba {
     cpu: Cpu,
     bus: Bus,
     keys: Keys,
-    /// STAND-IN(phase 6): the PPU fills a real framebuffer.
-    framebuffer: Vec<u32>,
     warnings: Vec<String>,
 }
 
@@ -156,7 +158,6 @@ impl Gba {
             cpu,
             bus,
             keys: Keys::default(),
-            framebuffer: vec![0; SCREEN_WIDTH * SCREEN_HEIGHT],
             warnings,
         }
     }
@@ -200,13 +201,19 @@ impl Gba {
         self.bus.power() == Power::Halted
     }
 
-    /// Run until the next frame boundary. STAND-IN(phase 6): the boundary is every 280,896
-    /// cycles since power-on; the PPU will make it the start of VBlank.
+    /// Run until a frame is complete: the instruction during which VBlank starts (line 160).
+    /// Frames keep coming in forced blank or with a blank display, so pacing never stalls.
     pub fn run_frame(&mut self) {
-        let frame = self.bus.cycles() / CYCLES_PER_FRAME;
-        while self.bus.cycles() / CYCLES_PER_FRAME == frame {
+        // A frame completed by an earlier `step` call (outside `run_frame`) does not count.
+        self.bus.ppu.take_frame_ready();
+        while !self.bus.ppu.take_frame_ready() {
             self.step();
         }
+    }
+
+    /// Frames completed (VBlank starts) since power-on.
+    pub fn frames(&self) -> u64 {
+        self.bus.ppu.frames()
     }
 
     /// Cycles since power-on.
@@ -236,9 +243,53 @@ impl Gba {
         self.bus.peek8(addr)
     }
 
-    /// 240x160 pixels, 0x00RRGGBB. STAND-IN(phase 6): all zero.
+    /// The last complete frame: 240x160 pixels, 0x00RRGGBB, row by row.
     pub fn framebuffer(&self) -> &[u32] {
-        &self.framebuffer
+        self.bus.ppu.framebuffer()
+    }
+
+    /// FNV-1a hash of the framebuffer (for recorded frame hashes; same scheme as `gb-core`).
+    pub fn framebuffer_hash(&self) -> u64 {
+        let mut h = 0xcbf2_9ce4_8422_2325u64;
+        for px in self.framebuffer() {
+            for b in px.to_le_bytes() {
+                h ^= u64::from(b);
+                h = h.wrapping_mul(0x0000_0100_0000_01b3);
+            }
+        }
+        h
+    }
+
+    // ---- Debug views (gba-cli dumps; CLAUDE.md section 8). None of them changes the machine. ----
+
+    /// Background `bg` (0-3) alone, as the current registers draw it; `None` if the current
+    /// mode has no such layer. Transparent pixels are [`DEBUG_TRANSPARENT`].
+    pub fn debug_layer(&self, bg: usize) -> Option<DebugImage> {
+        self.bus.ppu.debug_layer(bg)
+    }
+
+    /// The whole map of a text or affine background, unscrolled.
+    pub fn debug_bg_map(&self, bg: usize) -> Option<DebugImage> {
+        self.bus.ppu.debug_bg_map(bg)
+    }
+
+    /// All of VRAM as an atlas of 8x8 tiles (see `Ppu::debug_tiles`).
+    pub fn debug_tiles(&self, palette_bank: usize, bpp8: bool) -> DebugImage {
+        self.bus.ppu.debug_tiles(palette_bank, bpp8)
+    }
+
+    /// The 512 palette colours, 16 per row (BG rows 0-15, OBJ rows 16-31).
+    pub fn debug_palette(&self) -> DebugImage {
+        self.bus.ppu.debug_palette()
+    }
+
+    /// Every I/O register with the value a dump should show: what a CPU read returns for
+    /// readable registers, the last written value for write-only ones.
+    pub fn debug_io(&self) -> Vec<(IoReg, u32)> {
+        io::IO_REGISTERS
+            .iter()
+            .map(|reg| (*reg, self.bus.debug_io_value(reg)))
+            .collect()
     }
 
     pub fn set_keys(&mut self, keys: Keys) {
@@ -289,7 +340,6 @@ impl Gba {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::interrupts::Irq;
 
     /// `b<cond>` from instruction index `from` to index `to` (word offsets, PC = from + 2).
     fn branch(cond: u32, from: i32, to: i32) -> u32 {
@@ -426,11 +476,11 @@ mod tests {
         panic!("no idle loop: {}", gba.cpu_snapshot().trace_line());
     }
 
-    /// VBlankIntrWait (GBATEK): sets r0 = r1 = 1 and waits in HALT for a new VBlank flag. No
-    /// VBlank source exists before the PPU (phase G6), so the test raises the interrupt by hand.
+    /// VBlankIntrWait (GBATEK): sets r0 = r1 = 1 and waits in HALT for a new VBlank flag, which
+    /// the PPU raises at line 160 once DISPSTAT enables the VBlank IRQ.
     #[test]
     fn vblank_intr_wait_waits_for_a_vblank_interrupt() {
-        const HANDLER: i32 = 9;
+        const HANDLER: i32 = 11;
         let mut gba = machine(
             &[
                 0xE3A0_4301,        // 0 mov r4, #0x04000000
@@ -440,28 +490,32 @@ mod tests {
                 0xE284_2C02,        // 4 add r2, r4, #0x200
                 0xE3A0_0001,        // 5 mov r0, #1
                 0xE1C2_00B0,        // 6 strh r0, [r2]        ; IE = VBlank
-                0xEF05_0000,        // 7 swi 0x050000 (VBlankIntrWait)
-                branch(AL, 8, 8),   // 8 b .
-                0xE3A0_3301,        // 9  handler: mov r3, #0x04000000
-                0xE283_2C02,        // 10 add r2, r3, #0x200
-                0xE3A0_1001,        // 11 mov r1, #1
-                0xE1C2_10B2,        // 12 strh r1, [r2, #2]   ; acknowledge VBlank
-                0xE153_20B8,        // 13 ldrh r2, [r3, #-8]
-                0xE182_2001,        // 14 orr r2, r2, r1
-                0xE143_20B8,        // 15 strh r2, [r3, #-8]  ; BIOS flags |= VBlank
-                0xE28B_B001,        // 16 add r11, r11, #1
-                0xE12F_FF1E,        // 17 bx lr
+                0xE3A0_0008,        // 7 mov r0, #8
+                0xE1C4_00B4,        // 8 strh r0, [r4, #4]    ; DISPSTAT: VBlank IRQ enable
+                0xEF05_0000,        // 9 swi 0x050000 (VBlankIntrWait)
+                branch(AL, 10, 10), // 10 b .
+                0xE3A0_3301,        // 11 handler: mov r3, #0x04000000
+                0xE283_2C02,        // 12 add r2, r3, #0x200
+                0xE3A0_1001,        // 13 mov r1, #1
+                0xE1C2_10B2,        // 14 strh r1, [r2, #2]   ; acknowledge VBlank
+                0xE153_20B8,        // 15 ldrh r2, [r3, #-8]
+                0xE182_2001,        // 16 orr r2, r2, r1
+                0xE143_20B8,        // 17 strh r2, [r3, #-8]  ; BIOS flags |= VBlank
+                0xE28B_B001,        // 18 add r11, r11, #1
+                0xE12F_FF1E,        // 19 bx lr
             ],
             GbaConfig::default(),
         );
-        for _ in 0..10_000 {
+        // A few dozen instructions reach the HALT; a halted step then skips to the next PPU event
+        // (two per line), so 100 steps stay well inside the first 160 lines.
+        for _ in 0..100 {
             gba.step();
         }
+        assert!(gba.bus.ppu.line() < 160);
         assert!(gba.halted(), "waiting for VBlank");
         assert!(!gba.cpu_snapshot().in_idle_loop());
-        let now = gba.cycles();
-        gba.bus.interrupts.request(Irq::VBlank, now);
         let s = run_to_idle(&mut gba);
+        assert_eq!(gba.bus.ppu.line(), 160, "woken at the start of VBlank");
         assert_eq!(s.regs[11], 1, "the handler ran once");
         assert_eq!((s.regs[0], s.regs[1]), (1, 1), "r0 = r1 = 1 (GBATEK)");
         assert_eq!(gba.peek32(0x0300_7FF8) & 1, 0, "flag consumed");
@@ -516,8 +570,14 @@ mod tests {
         let mut gba = Gba::new(cart, GbaConfig::default());
         // An all-zero ROM is `andeq r0, r0, r0` repeated: each costs its ROM fetch.
         assert!(gba.step() > 0);
+        // The first frame ends at the start of VBlank (line 160), later ones a frame apart.
         gba.run_frame();
-        assert!(gba.cycles() % CYCLES_PER_FRAME < 20);
+        let vblank = 160 * CYCLES_PER_LINE;
+        assert!(gba.cycles() >= vblank && gba.cycles() < vblank + 20);
+        let first = gba.cycles();
+        gba.run_frame();
+        assert!(gba.cycles().abs_diff(first + CYCLES_PER_FRAME) < 20);
+        assert_eq!(gba.frames(), 2);
         gba.set_keys(Keys(0xFFFF));
         assert!(gba.keys.pressed(Keys::L));
         assert_eq!(gba.framebuffer().len(), SCREEN_WIDTH * SCREEN_HEIGHT);

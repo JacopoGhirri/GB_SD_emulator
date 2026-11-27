@@ -9,9 +9,10 @@
 //!   the *lower* half is readable; we apply it whichever half is readable (unverified for an
 //!   upper-readable, lower-write-only word such as DMAxCNT_L/H).
 //!
-//! Registers whose hardware arrives in a later phase are plain storage with these masks: the LCD
-//! registers (phase G6) and sound (G9). Their masks come from the GBATEK bit tables
-//! but are only exercised once that component exists, hence the `STAND-IN` tags on those groups.
+//! Registers whose hardware arrives in a later phase are plain storage with these masks: the
+//! sound registers (phase G9). Their masks come from the GBATEK bit tables but are only exercised
+//! once that component exists, hence the `STAND-IN` tag on that group. The LCD registers belong
+//! to the PPU (phase G6): the bus applies these masks and forwards them.
 //! The serial registers are plain storage for good: link cable is a non-goal (CLAUDE.md 1).
 //!
 //! Exclusions (no row): 0x4000136 IR register ("Ancient - Prototypes only"), 0x4700000 (3DS
@@ -71,6 +72,17 @@ const fn r(addr: u32, name: &'static str, size: u32, mask: u32) -> IoReg {
     }
 }
 
+/// The rotation/scaling parameters PA and PD power on as 1.0 (0x100, 8.8 fixed point), so an
+/// untouched affine or bitmap BG shows unscaled. GBATEK gives no power-on value; this is mGBA's
+/// behaviour, and bitmap-mode programs that never write BG2PA/PD (jsmolka's text library) need it
+/// (unverified on hardware).
+const fn identity_scale(reg: IoReg) -> IoReg {
+    IoReg {
+        reset: 0x100,
+        ..reg
+    }
+}
+
 /// Readable and writable with different masks.
 const fn rw2(addr: u32, name: &'static str, size: u32, read: u32, write: u32) -> IoReg {
     IoReg {
@@ -84,7 +96,7 @@ const fn rw2(addr: u32, name: &'static str, size: u32, read: u32, write: u32) ->
     }
 }
 
-// ---- LCD (GBATEK "LCD I/O ..."). STAND-IN(phase 6): plain storage until the PPU exists. ----
+// ---- LCD (GBATEK "LCD I/O ..."): owned by `ppu/` (the PPU stores 0x000-0x057). ----
 pub const DISPCNT: IoReg = rw2(0x000, "DISPCNT", 2, 0xFFFF, 0xFFF7); // bit 3: BIOS-only CGB flag
 pub const GREENSWAP: IoReg = rw(0x002, "GREENSWAP", 2, 0x0001);
 /// Bits 0-2 are status flags computed by the bus; bits 3-5 and 8-15 are stored.
@@ -103,17 +115,17 @@ pub const BG2HOFS: IoReg = w(0x018, "BG2HOFS", 2, 0x01FF);
 pub const BG2VOFS: IoReg = w(0x01A, "BG2VOFS", 2, 0x01FF);
 pub const BG3HOFS: IoReg = w(0x01C, "BG3HOFS", 2, 0x01FF);
 pub const BG3VOFS: IoReg = w(0x01E, "BG3VOFS", 2, 0x01FF);
-pub const BG2PA: IoReg = w(0x020, "BG2PA", 2, 0xFFFF);
+pub const BG2PA: IoReg = identity_scale(w(0x020, "BG2PA", 2, 0xFFFF));
 pub const BG2PB: IoReg = w(0x022, "BG2PB", 2, 0xFFFF);
 pub const BG2PC: IoReg = w(0x024, "BG2PC", 2, 0xFFFF);
-pub const BG2PD: IoReg = w(0x026, "BG2PD", 2, 0xFFFF);
+pub const BG2PD: IoReg = identity_scale(w(0x026, "BG2PD", 2, 0xFFFF));
 /// 28-bit signed fixed-point reference points.
 pub const BG2X: IoReg = w(0x028, "BG2X", 4, 0x0FFF_FFFF);
 pub const BG2Y: IoReg = w(0x02C, "BG2Y", 4, 0x0FFF_FFFF);
-pub const BG3PA: IoReg = w(0x030, "BG3PA", 2, 0xFFFF);
+pub const BG3PA: IoReg = identity_scale(w(0x030, "BG3PA", 2, 0xFFFF));
 pub const BG3PB: IoReg = w(0x032, "BG3PB", 2, 0xFFFF);
 pub const BG3PC: IoReg = w(0x034, "BG3PC", 2, 0xFFFF);
-pub const BG3PD: IoReg = w(0x036, "BG3PD", 2, 0xFFFF);
+pub const BG3PD: IoReg = identity_scale(w(0x036, "BG3PD", 2, 0xFFFF));
 pub const BG3X: IoReg = w(0x038, "BG3X", 4, 0x0FFF_FFFF);
 pub const BG3Y: IoReg = w(0x03C, "BG3Y", 4, 0x0FFF_FFFF);
 pub const WIN0H: IoReg = w(0x040, "WIN0H", 2, 0xFFFF);
