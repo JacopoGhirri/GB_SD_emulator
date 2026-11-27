@@ -36,10 +36,16 @@
 //!    channels active, and `Gba::step` runs active channels at the next instruction boundary
 //!    ([`Bus::run_dma`]), before the CPU and before interrupts.
 //!
+//! # Backup memory (phase G5)
+//! SRAM and Flash answer in the 0x0E/0x0F window on an 8-bit bus; the EEPROM answers in the
+//! 0x0D wait-state-2 region (all of it for ROMs up to 16 MiB, else only 0x0DFFFF00 and up). Both
+//! are routed *before* the address is aligned (`backup_port`), because the SRAM width rules use
+//! the exact address. Chip logic lives in `cartridge/`.
+//!
 //! The PPU timing below (VCOUNT, DISPSTAT flags) is derived from the cycle count, not scheduled:
 //! STAND-IN(phase 6) until the PPU exists.
 
-use crate::cartridge::Cartridge;
+use crate::cartridge::{BackupMemory, Cartridge};
 use crate::dma::{self, Dma, Timing, UnitEnd};
 use crate::interrupts::{Interrupts, Irq};
 use crate::io::{self, HalfInfo, IO_SIZE, MEMCNT_MIRROR_MASK};
@@ -99,6 +105,8 @@ const REGION_OAM: u32 = 0x7;
 const REGION_ROM_WS0: u32 = 0x8;
 /// The three cartridge wait-state regions WS0, WS1, WS2 each span two region numbers.
 const REGION_ROM_WS2_HI: u32 = 0xD;
+/// The EEPROM sits in the upper half of wait-state region 2 (GBATEK "GBA Cart Backup EEPROM").
+const REGION_EEPROM: u32 = 0xD;
 const REGION_SRAM: u32 = 0xE;
 const REGION_SRAM_MIRROR: u32 = 0xF;
 
@@ -117,6 +125,12 @@ const ROM_WINDOW_MASK: u32 = 0x01FF_FFFF;
 const ROM_BLOCK_MASK: u32 = 0x1_FFFF;
 /// The SRAM window is 64 KiB, mirrored across 0x0E000000-0x0FFFFFFF.
 const SRAM_WINDOW_MASK: u32 = 0xFFFF;
+/// ROMs up to 16 MiB see the EEPROM anywhere in 0x0D000000-0x0DFFFFFF; larger ROMs only in the
+/// top 256 bytes, 0x0DFFFF00-0x0DFFFFFF (GBATEK "GBA Cart Backup EEPROM").
+const EEPROM_ANYWHERE_MAX_ROM: usize = 16 * 1024 * 1024;
+const EEPROM_TOP_WINDOW: u32 = 0x00FF_FF00;
+/// Only DMA3 can reach the GamePak with the EEPROM's request lengths.
+const EEPROM_DMA_CHANNEL: usize = 3;
 /// VRAM: 128 KiB mirror step; the 32 KiB at 0x18000 repeat the block at 0x10000.
 const VRAM_MIRROR_MASK: u32 = 0x1_FFFF;
 const VRAM_UPPER_MIRROR: u32 = 0x1_8000;
@@ -172,6 +186,15 @@ const WAITCNT_SECOND_BIT: [u32; 3] = [4, 7, 10];
 const MEMCNT_EWRAM_WAIT_SHIFT: u32 = 24;
 const MEMCNT_EWRAM_WAIT_MAX: u32 = 15;
 
+/// Which backup chip an access reaches (see the module comment).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum BackupPort {
+    /// The SRAM/Flash window at 0x0E000000 (8-bit bus).
+    Window,
+    /// The serial EEPROM (bit 0 of the data bus).
+    Eeprom,
+}
+
 /// CPU power state (GBATEK HALTCNT).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Power {
@@ -213,6 +236,8 @@ pub fn decode(addr: u32) -> (Region, usize) {
 
 pub struct Bus {
     pub cart: Cartridge,
+    /// The battery-backed chip (SRAM, Flash, EEPROM or none), from the ROM's ID string.
+    pub(crate) backup: BackupMemory,
     bios: Vec<u8>,
     ewram: Vec<u8>,
     iwram: Vec<u8>,
@@ -269,6 +294,7 @@ impl Bus {
             }
         }
         Bus {
+            backup: BackupMemory::new(cart.backup_type()),
             cart,
             bios,
             ewram: vec![0; EWRAM_SIZE],
@@ -339,7 +365,9 @@ impl Bus {
     }
 
     pub fn take_warnings(&mut self) -> Vec<String> {
-        std::mem::take(&mut self.warnings)
+        let mut out = std::mem::take(&mut self.warnings);
+        out.extend(self.backup.take_warnings());
+        out
     }
 
     /// Queue `message` for `take_warnings` the first time `key` is seen.
@@ -508,49 +536,141 @@ impl Bus {
         }
     }
 
+    // ---- Backup memory ports (see the module comment) ----
+
+    /// The backup chip `addr` reaches, if any.
+    fn backup_port(&self, addr: u32) -> Option<BackupPort> {
+        match addr >> 24 {
+            REGION_SRAM | REGION_SRAM_MIRROR => Some(BackupPort::Window),
+            REGION_EEPROM if self.in_eeprom_window(addr) => Some(BackupPort::Eeprom),
+            _ => None,
+        }
+    }
+
+    fn in_eeprom_window(&self, addr: u32) -> bool {
+        self.backup.is_eeprom()
+            && addr >> 24 == REGION_EEPROM
+            && (self.cart.rom().len() <= EEPROM_ANYWHERE_MAX_ROM
+                || addr & EEPROM_TOP_WINDOW == EEPROM_TOP_WINDOW)
+    }
+
+    /// A read through a backup port. The SRAM/Flash data bus is 8 bits wide, so a 16- or 32-bit
+    /// read returns the byte at the exact address repeated in every lane (jsmolka `save` tests 4
+    /// and 5). The EEPROM drives only bit 0, one bit per halfword access.
+    fn backup_read(&mut self, port: BackupPort, addr: u32, width: Width) -> u32 {
+        match port {
+            BackupPort::Window => {
+                let byte = u32::from(self.backup.window_read(addr & SRAM_WINDOW_MASK));
+                match width {
+                    Width::Byte => byte,
+                    Width::Half => byte * 0x0101,
+                    Width::Word => byte * 0x0101_0101,
+                }
+            }
+            BackupPort::Eeprom => {
+                let lo = u32::from(self.backup.eeprom_read());
+                if width == Width::Word {
+                    // Two halfword accesses on the 16-bit GamePak bus: two bits.
+                    lo | u32::from(self.backup.eeprom_read()) << 16
+                } else {
+                    lo
+                }
+            }
+        }
+    }
+
+    /// A write through a backup port. A 16- or 32-bit write to the 8-bit SRAM/Flash bus stores
+    /// one byte, at the exact address, taken from the value rotated by the address's lane
+    /// (jsmolka `save` tests 6-9: `strh` of 0xAABB at an odd address stores 0xAA). The EEPROM
+    /// takes bit 0 of each halfword.
+    fn backup_write(&mut self, port: BackupPort, addr: u32, value: u32, width: Width) {
+        match port {
+            BackupPort::Window => {
+                let lane = match width {
+                    Width::Byte => 0,
+                    Width::Half => addr & 1,
+                    Width::Word => addr & 3,
+                };
+                let byte = value.rotate_right(lane * 8) as u8;
+                self.backup.window_write(addr & SRAM_WINDOW_MASK, byte);
+            }
+            BackupPort::Eeprom => {
+                self.backup.eeprom_write(value as u8);
+                if width == Width::Word {
+                    self.backup.eeprom_write((value >> 16) as u8);
+                }
+            }
+        }
+    }
+
     // ---- CPU-facing data accesses: read/write, then charge the cost ----
 
     pub fn read8(&mut self, addr: u32, kind: Access) -> u32 {
-        let v = u32::from(self.peek8(addr));
+        let v = match self.backup_port(addr) {
+            Some(port) => self.backup_read(port, addr, Width::Byte),
+            None => u32::from(self.peek8(addr)),
+        };
         self.tick(self.access_cost(addr, Width::Byte, kind));
         v
     }
 
     /// Reads the aligned halfword (the CPU applies any rotation for misaligned addresses).
     pub fn read16(&mut self, addr: u32, kind: Access) -> u32 {
-        let v = u32::from(self.peek16(addr));
+        let v = match self.backup_port(addr) {
+            Some(port) => self.backup_read(port, addr, Width::Half),
+            None => u32::from(self.peek16(addr)),
+        };
         self.tick(self.access_cost(addr, Width::Half, kind));
         v
     }
 
     /// Reads the aligned word.
     pub fn read32(&mut self, addr: u32, kind: Access) -> u32 {
-        let v = self.peek32(addr);
+        let v = match self.backup_port(addr) {
+            Some(port) => self.backup_read(port, addr, Width::Word),
+            None => self.peek32(addr),
+        };
         self.tick(self.access_cost(addr, Width::Word, kind));
         v
     }
 
     pub fn write8(&mut self, addr: u32, value: u8, kind: Access) {
-        self.poke8(addr, value);
+        match self.backup_port(addr) {
+            Some(port) => self.backup_write(port, addr, u32::from(value), Width::Byte),
+            None => self.poke8(addr, value),
+        }
         self.tick(self.access_cost(addr, Width::Byte, kind));
     }
 
     pub fn write16(&mut self, addr: u32, value: u16, kind: Access) {
-        self.store16(addr & !1, value, 0xFFFF);
+        match self.backup_port(addr) {
+            Some(port) => self.backup_write(port, addr, u32::from(value), Width::Half),
+            None => self.store16(addr & !1, value, 0xFFFF),
+        }
         self.tick(self.access_cost(addr, Width::Half, kind));
     }
 
     pub fn write32(&mut self, addr: u32, value: u32, kind: Access) {
-        let addr = addr & !3;
-        // Low half first: a 32-bit write of TMxCNT_L+H must set the reload before the start bit.
-        self.store16(addr, value as u16, 0xFFFF);
-        self.store16(addr + 2, (value >> 16) as u16, 0xFFFF);
-        self.tick(self.access_cost(addr, Width::Word, kind));
+        match self.backup_port(addr) {
+            Some(port) => self.backup_write(port, addr, value, Width::Word),
+            None => {
+                let a = addr & !3;
+                // Low half first: a 32-bit write of TMxCNT_L+H must set the reload before the
+                // start bit.
+                self.store16(a, value as u16, 0xFFFF);
+                self.store16(a + 2, (value >> 16) as u16, 0xFFFF);
+            }
+        }
+        self.tick(self.access_cost(addr & !3, Width::Word, kind));
     }
 
     // ---- Accesses without timing (debugging, tests, the trace) ----
 
     pub fn peek8(&self, addr: u32) -> u8 {
+        if decode(addr).0 == Region::Sram {
+            // 8-bit bus: the exact byte, not a lane of the aligned halfword.
+            return self.backup.window_peek(addr & SRAM_WINDOW_MASK);
+        }
         (self.peek16(addr & !1) >> ((addr & 1) * 8)) as u8
     }
 
@@ -579,14 +699,15 @@ impl Bus {
             Region::Palette => le(&self.palette),
             Region::Vram => le(&self.vram),
             Region::Oam => le(&self.oam),
+            Region::Rom(_) if self.in_eeprom_window(addr) => u16::from(self.backup.eeprom_peek()),
             Region::Rom(_) => match self.cart.rom().get(off..off + 2) {
                 Some(b) => u16::from_le_bytes([b[0], b[1]]),
                 // Past the end of the image: the GamePak's multiplexed address/data lines
                 // leave the low address halfword on the bus ("Unpredictable Things").
                 None => (addr >> 1) as u16,
             },
-            // STAND-IN(phase 5): no backup memory; an empty SRAM bus reads 0xFF.
-            Region::Sram => 0xFFFF,
+            // 8-bit bus: the byte in both lanes (0xFF without an SRAM/Flash chip).
+            Region::Sram => u16::from(self.backup.window_peek(off as u32)) * 0x0101,
             Region::Unmapped => self.open_bus_half(addr),
         }
     }
@@ -608,7 +729,8 @@ impl Bus {
             Region::Vram if off < self.vram_bg_end() => {
                 self.store16(addr & !1, u16::from(value) * 0x0101, 0xFFFF);
             }
-            // OBJ VRAM and OAM ignore 8-bit writes; BIOS and ROM are read-only; SRAM is phase G5.
+            Region::Sram => self.backup.window_write(off as u32, value),
+            // OBJ VRAM and OAM ignore 8-bit writes; BIOS and ROM are read-only.
             _ => {}
         }
     }
@@ -836,6 +958,13 @@ impl Bus {
         if let Some(w) = self.dma.write_control(n, old, new, sad, dad, cnt_l) {
             self.warnings.push(w);
         }
+        // EEPROM size detection: the first DMA3 transfer *to* the chip has 9/73 (512 B) or
+        // 17/81 (8 KiB) units (see `cartridge/eeprom.rs`).
+        let started = old & dma::CNT_ENABLE == 0 && new & dma::CNT_ENABLE != 0;
+        let ch = self.dma.channels[n];
+        if n == EEPROM_DMA_CHANNEL && started && self.in_eeprom_window(ch.dst) {
+            self.backup.note_eeprom_dma(ch.remaining);
+        }
     }
 
     /// True if a DMA channel wants the bus (the CPU must wait).
@@ -985,6 +1114,7 @@ impl Bus {
         w.bool(self.pc_in_bios);
         w.u64(self.cycles);
         w.bool(self.stop_warned);
+        self.backup.save_state(w);
     }
 
     pub fn load_state(&mut self, r: &mut StateReader) -> Result<(), StateError> {
@@ -1009,6 +1139,7 @@ impl Bus {
         self.pc_in_bios = r.bool()?;
         self.cycles = r.u64()?;
         self.stop_warned = r.bool()?;
+        self.backup.load_state(r)?;
         // Derived, never saved (invariant 4).
         self.reschedule();
         Ok(())
@@ -1463,6 +1594,96 @@ mod tests {
         back.run_dma();
         assert_eq!(back.cycles(), b.cycles());
         assert_eq!(back.peek32(0x0300_001C), 0x107);
+    }
+
+    /// A bus whose ROM (of `len` bytes) carries the backup ID string `id`.
+    fn bus_with_backup(id: &[u8], len: usize) -> Bus {
+        let mut rom = vec![0u8; len];
+        rom[0x100..0x100 + id.len()].copy_from_slice(id);
+        Bus::new(Cartridge::from_bytes(rom).unwrap(), vec![0; 4])
+    }
+
+    #[test]
+    fn sram_width_rules_and_mirrors() {
+        let mut b = bus_with_backup(b"SRAM_V113", 0x400);
+        assert_eq!(b.read8(0x0E00_0000, Access::N), 0xFF, "fresh");
+        b.write8(0x0E00_0010, 0x12, Access::N);
+        assert_eq!(b.read8(0x0E01_0010, Access::N), 0x12, "64 KiB mirror");
+        assert_eq!(b.read8(0x0F00_0010, Access::N), 0x12, "0x0F mirror");
+        assert_eq!(b.read16(0x0E00_0010, Access::N), 0x1212);
+        assert_eq!(b.read32(0x0E00_0010, Access::N), 0x1212_1212);
+        // Odd address: the byte there, replicated (not a lane of the aligned halfword).
+        b.write8(0x0E00_0011, 0x34, Access::N);
+        assert_eq!(b.read16(0x0E00_0011, Access::N), 0x3434);
+        assert_eq!(b.peek8(0x0E00_0011), 0x34);
+        // A wide write stores one byte, rotated by the lane.
+        b.write16(0x0E00_0021, 0xAABB, Access::N);
+        assert_eq!(b.peek8(0x0E00_0021), 0xAA);
+        assert_eq!(b.peek8(0x0E00_0020), 0xFF, "neighbour untouched");
+        b.write32(0x0E00_0032, 0xAABB_CCDD, Access::N);
+        assert_eq!(b.peek8(0x0E00_0032), 0xBB);
+        assert_eq!(b.peek8(0x0E00_0030), 0xFF);
+        assert_eq!(b.peek8(0x0E00_0033), 0xFF);
+        assert!(b.backup.take_dirty());
+    }
+
+    #[test]
+    fn no_backup_reads_ff_and_ignores_writes() {
+        let mut b = bus();
+        b.write8(0x0E00_0000, 0, Access::N);
+        assert_eq!(b.read8(0x0E00_0000, Access::N), 0xFF);
+        assert_eq!(b.read32(0x0F00_0000, Access::N), 0xFFFF_FFFF);
+    }
+
+    #[test]
+    fn eeprom_window_depends_on_the_rom_size() {
+        // 16 MiB or less: anywhere in 0x0D; the chip answers 1 (ready) instead of ROM data.
+        let mut small = bus_with_backup(b"EEPROM_V124", 0x400);
+        assert_eq!(small.read16(0x0D00_0000, Access::N), 1);
+        assert_eq!(small.peek16(0x0D12_3456), 1);
+        assert_eq!(small.read8(0x0E00_0000, Access::N), 0xFF, "no SRAM window");
+        // Larger ROMs: only the top 256 bytes; below them is ROM (here: past the image, the
+        // address pattern).
+        let mut big = bus_with_backup(b"EEPROM_V124", 16 * 1024 * 1024 + 4);
+        assert_eq!(big.read16(0x0DFF_FF00, Access::N), 1);
+        assert_eq!(big.read16(0x0DFF_FEFE, Access::N), 0xFF7F);
+        // A ROM without EEPROM sees ROM in 0x0D everywhere.
+        assert_eq!(bus().peek16(0x0D00_0000), 0);
+    }
+
+    #[test]
+    fn dma3_to_the_eeprom_sets_its_size() {
+        let mut b = bus_with_backup(b"EEPROM_V124", 0x400);
+        program_dma(&mut b, 3, 0x0200_0000, 0x0D00_0000, 17, dma::CNT_ENABLE);
+        b.run_dma();
+        assert_eq!(b.backup.save_data().map(|d| d.len()), Some(8192));
+        // DMA to EEPROM on another channel or from it does not decide anything.
+        let mut b = bus_with_backup(b"EEPROM_V124", 0x400);
+        program_dma(&mut b, 3, 0x0D00_0000, 0x0200_0000, 68, dma::CNT_ENABLE);
+        b.run_dma();
+        assert_eq!(b.backup.save_data(), None);
+    }
+
+    #[test]
+    fn state_round_trip_includes_the_backup() {
+        let mut b = bus_with_backup(b"FLASH1M_V103", 0x400);
+        for (a, v) in [
+            (0x5555, 0xAA),
+            (0x2AAA, 0x55),
+            (0x5555, 0xA0),
+            (0x0042, 0x24),
+        ] {
+            b.write8(0x0E00_0000 + a, v, Access::N);
+        }
+        let mut w = StateWriter::new();
+        b.save_state(&mut w);
+        let bytes = w.into_bytes();
+        let mut back = bus_with_backup(b"FLASH1M_V103", 0x400);
+        back.load_state(&mut StateReader::new(&bytes)).unwrap();
+        assert_eq!(back.peek8(0x0E00_0042), 0x24);
+        // A state from a cartridge with another chip is refused.
+        let mut other = bus_with_backup(b"SRAM_V113", 0x400);
+        assert!(other.load_state(&mut StateReader::new(&bytes)).is_err());
     }
 
     #[test]

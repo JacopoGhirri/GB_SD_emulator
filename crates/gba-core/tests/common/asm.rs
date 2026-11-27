@@ -49,6 +49,12 @@ impl RomBuilder {
         self
     }
 
+    /// Append a program assembled with [`Asm`] (code, literal pool, data).
+    pub fn program(self, asm: Asm) -> Self {
+        let words = asm.assemble();
+        self.arm(&words)
+    }
+
     pub fn build(self) -> Vec<u8> {
         let mut rom = vec![0u8; HEADER_SIZE];
         // Branch over the header: the target is 0xC0, the branch sits at 0, and the pipeline makes
@@ -71,5 +77,131 @@ impl RomBuilder {
         let padded = rom.len().max(MIN_ROM_SIZE).next_multiple_of(4);
         rom.resize(padded, 0);
         rom
+    }
+}
+
+/// Where [`RomBuilder`] puts the first ARM word.
+pub const CODE_START: u32 = 0x0800_00C0;
+
+/// A literal-pool entry: a plain value, or the ROM address of a byte offset in the data blob.
+#[derive(Clone, Copy)]
+enum Lit {
+    Value(u32),
+    Data(u32),
+}
+
+/// A tiny ARM assembler for test programs: a handful of encodings, `ldr rd, =value` literals
+/// (pool placed after the code) and a data blob after the pool. Only for code run through
+/// [`RomBuilder::program`], which places it at [`CODE_START`].
+#[derive(Default)]
+pub struct Asm {
+    code: Vec<u32>,
+    /// (code index of the `ldr`, literal).
+    lits: Vec<(usize, Lit)>,
+    data: Vec<u8>,
+}
+
+impl Asm {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Index of the next instruction (a branch target).
+    pub fn here(&self) -> usize {
+        self.code.len()
+    }
+
+    pub fn raw(&mut self, word: u32) -> &mut Self {
+        self.code.push(word);
+        self
+    }
+
+    /// `ldr rd, =value`.
+    pub fn ldr_const(&mut self, rd: u32, value: u32) -> &mut Self {
+        self.lits.push((self.code.len(), Lit::Value(value)));
+        self.raw(0xE59F_0000 | rd << 12)
+    }
+
+    /// `ldr rd, =<address of the data blob + offset>`.
+    pub fn ldr_data(&mut self, rd: u32, offset: u32) -> &mut Self {
+        self.lits.push((self.code.len(), Lit::Data(offset)));
+        self.raw(0xE59F_0000 | rd << 12)
+    }
+
+    /// `mov rd, #imm8`.
+    pub fn mov(&mut self, rd: u32, imm8: u32) -> &mut Self {
+        self.raw(0xE3A0_0000 | rd << 12 | (imm8 & 0xFF))
+    }
+
+    /// `strb rd, [rn, #off]`.
+    pub fn strb(&mut self, rd: u32, rn: u32, off: u32) -> &mut Self {
+        self.raw(0xE5C0_0000 | rn << 16 | rd << 12 | (off & 0xFFF))
+    }
+
+    /// `ldrb rd, [rn, #off]`.
+    pub fn ldrb(&mut self, rd: u32, rn: u32, off: u32) -> &mut Self {
+        self.raw(0xE5D0_0000 | rn << 16 | rd << 12 | (off & 0xFFF))
+    }
+
+    /// `str rd, [rn, #off]`.
+    pub fn str(&mut self, rd: u32, rn: u32, off: u32) -> &mut Self {
+        self.raw(0xE580_0000 | rn << 16 | rd << 12 | (off & 0xFFF))
+    }
+
+    /// `ldrh rd, [rn]`.
+    pub fn ldrh(&mut self, rd: u32, rn: u32) -> &mut Self {
+        self.raw(0xE1D0_00B0 | rn << 16 | rd << 12)
+    }
+
+    /// `tst rn, #imm8`.
+    pub fn tst(&mut self, rn: u32, imm8: u32) -> &mut Self {
+        self.raw(0xE310_0000 | rn << 16 | (imm8 & 0xFF))
+    }
+
+    /// `beq` to instruction index `to`.
+    pub fn beq(&mut self, to: usize) -> &mut Self {
+        let from = self.code.len() as i32;
+        self.raw(0x0A00_0000 | ((to as i32 - from - 2) as u32 & 0x00FF_FFFF))
+    }
+
+    /// `mov r0, r0`. A DMA started by the previous store runs at the next instruction boundary;
+    /// a `nop` before [`Self::idle`] lets it run before the harness stops at the idle loop.
+    pub fn nop(&mut self) -> &mut Self {
+        self.raw(0xE1A0_0000)
+    }
+
+    /// `b .`: the idle loop the test harness stops at.
+    pub fn idle(&mut self) -> &mut Self {
+        self.raw(0xEAFF_FFFE)
+    }
+
+    /// Append bytes to the data blob; returns their offset in it (word aligned).
+    pub fn data(&mut self, bytes: &[u8]) -> u32 {
+        let at = self.data.len() as u32;
+        self.data.extend_from_slice(bytes);
+        while !self.data.len().is_multiple_of(4) {
+            self.data.push(0);
+        }
+        at
+    }
+
+    /// Code, then the literal pool, then the data blob, as words.
+    pub fn assemble(&self) -> Vec<u32> {
+        let pool_start = self.code.len();
+        let data_addr = CODE_START + 4 * (pool_start + self.lits.len()) as u32;
+        let mut words = self.code.clone();
+        for (j, (at, lit)) in self.lits.iter().enumerate() {
+            let offset = ((pool_start + j - at - 2) * 4) as u32;
+            assert!(offset < 0x1000, "literal pool out of ldr range");
+            words[*at] |= offset;
+            words.push(match lit {
+                Lit::Value(v) => *v,
+                Lit::Data(off) => data_addr + off,
+            });
+        }
+        for chunk in self.data.chunks(4) {
+            words.push(u32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]));
+        }
+        words
     }
 }

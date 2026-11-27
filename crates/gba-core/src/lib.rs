@@ -2,7 +2,8 @@
 //!
 //! Public API of CLAUDE.md section 4.1. The ARM7TDMI CPU (phase G2) runs on a cycle-accounted
 //! bus with the real memory map, I/O registers, interrupts, timers, keypad and HALT (phase G3),
-//! the four DMA channels and the high-level BIOS (SWI services in Rust, phase G4); every
+//! the four DMA channels and the high-level BIOS (SWI services in Rust, phase G4), and the
+//! cartridge backup chips: SRAM, Flash and EEPROM (phase G5); every
 //! `STAND-IN(phase N)` is replaced by the phase named in its tag.
 
 mod bios;
@@ -17,7 +18,7 @@ pub mod state;
 pub mod timer;
 
 pub use bus::{CYCLES_PER_FRAME, CYCLES_PER_LINE};
-pub use cartridge::{BackupType, Cartridge, CartridgeError, Header};
+pub use cartridge::{BackupType, Cartridge, CartridgeError, Header, SaveError};
 pub use state::StateError;
 
 use bus::{Bus, Power};
@@ -230,6 +231,11 @@ impl Gba {
         self.bus.peek32(addr)
     }
 
+    /// One byte, without side effects or timing (on the 8-bit SRAM/Flash bus: the exact byte).
+    pub fn peek8(&self, addr: u32) -> u8 {
+        self.bus.peek8(addr)
+    }
+
     /// 240x160 pixels, 0x00RRGGBB. STAND-IN(phase 6): all zero.
     pub fn framebuffer(&self) -> &[u32] {
         &self.framebuffer
@@ -243,17 +249,23 @@ impl Gba {
     /// Append interleaved stereo samples. STAND-IN(phase 9): there is no audio yet.
     pub fn drain_audio(&mut self, _out: &mut Vec<f32>) {}
 
-    /// Raw battery backup bytes. STAND-IN(phase 5): no backup memory yet.
+    /// The raw battery backup bytes, exactly the chip size (32768 SRAM, 65536/131072 Flash,
+    /// 512/8192 EEPROM). `None` without a backup chip, or while an EEPROM's size is still unknown
+    /// (no DMA to it yet and no save file loaded): then there is nothing to save.
     pub fn save_data(&self) -> Option<Vec<u8>> {
-        None
+        self.bus.backup.save_data()
     }
 
-    /// STAND-IN(phase 5): ignores the data.
-    pub fn load_save_data(&mut self, _data: &[u8]) {}
+    /// Load a save file. A wrong size is an error and leaves the backup unchanged (the frontend
+    /// moves such a file to `.sav.bad`, phase G8). For an EEPROM whose size is not known yet, a
+    /// 512- or 8192-byte file decides it.
+    pub fn load_save_data(&mut self, data: &[u8]) -> Result<(), SaveError> {
+        self.bus.backup.load_save(data)
+    }
 
-    /// True if the backup changed since the last call. STAND-IN(phase 5).
+    /// True if the backup contents changed since the last call (the frontend flushes then).
     pub fn take_save_dirty(&mut self) -> bool {
-        false
+        self.bus.backup.take_dirty()
     }
 
     /// STAND-IN(phase 11): empty snapshot.
