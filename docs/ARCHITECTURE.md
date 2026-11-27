@@ -192,3 +192,16 @@ bug; narrow with Blargg's individual ROMs; dump state (`--screenshot`, `--dump-t
 - No link cable, no rewind, no fast-forward, no shaders.
 
 The full, measured list of what fails and why is [ACCURACY.md](ACCURACY.md).
+
+## 10. Game Boy Advance core (in progress; the full section is written in phase G13)
+`gba-core` follows the same rules as `gb-core` (CLAUDE.md section 4). What exists after phase G2:
+- `cpu/`: the ARM7TDMI. The three-stage pipeline is modelled literally (`pipeline[0]` executes,
+  `pipeline[1]` is already fetched, `r[15]` is the next fetch address), so R15 reads give +8 / +4 and
+  +12 after the instruction's own fetch, without special cases. ARM and Thumb share the ALU
+  (`alu.rs`), the load rules and the block-transfer helper.
+- `bus.rs`: owns memory and (later) every component. Each CPU access is charged by
+  `Bus::access_cost(addr, width, N/S)` from the region and `WAITCNT`, then `tick`s the system; internal
+  cycles are `bus.idle(n)`. Instruction timings are not tabulated anywhere: `cpu/tests.rs` checks that the
+  counts that emerge match GBATEK's table.
+- `bios.rs`: a hand-written vector stub and the post-boot register state (high-level BIOS; the SWI
+  services arrive in phase G4).

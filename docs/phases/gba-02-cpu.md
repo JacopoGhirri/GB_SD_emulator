@@ -90,14 +90,18 @@ CPU Exceptions". Also the verdict convention recorded in G0 task 1 and the G0 no
   that cross-checks the emerged count.
 
 ## Gate (definition of done)
-- [ ] jsmolka `arm.gba` and `thumb.gba` report success under the verdict method decided in G0, in an automated test.
-- [ ] ALU/shifter reference tests, banking tests, hand-assembled behaviour tests all pass.
-- [ ] FuzzARM results recorded in the log and `docs/ACCURACY.md`; any failing ROM has a one-paragraph hypothesis.
-- [ ] Instruction cycle costs for a documented sample of each class match the GBATEK table (unit tests).
-- [ ] `grep -rn "STAND-IN(phase 2)\|TEST-ONLY" crates/` shows only items scheduled for later phases, each listed in
-      PROGRESS.md.
-- [ ] `fmt`, `clippy -D warnings`, full `run_all_tests.sh` green, Game Boy totals unchanged.
-- [ ] Docs, log, checklist, `PROGRESS.md`, local tag `gba-phase-2-done`.
+Met 2026-11-27; evidence in [docs/log/gba-02.md](../log/gba-02.md).
+- [x] jsmolka `arm.gba` and `thumb.gba` report success under the verdict method decided in G0, in an automated test.
+      (`jsmolka_cpu`: r12 = 0 / r7 = 0 at the idle loop; mutation check makes both fail.)
+- [x] ALU/shifter reference tests, banking tests, hand-assembled behaviour tests all pass.
+- [x] FuzzARM results recorded in the log and `docs/ACCURACY.md`; any failing ROM has a one-paragraph hypothesis.
+      (All five pass; none fail.)
+- [x] Instruction cycle costs for a documented sample of each class match the GBATEK table (unit tests).
+      (`cpu/tests.rs`.)
+- [x] `grep -rn "STAND-IN(phase 2)\|TEST-ONLY" crates/` shows only items scheduled for later phases, each listed in
+      PROGRESS.md. (No phase-2 stand-in, no TEST-ONLY.)
+- [x] `fmt`, `clippy -D warnings`, full `run_all_tests.sh` green, Game Boy totals unchanged. (426 passed, 0 failed.)
+- [x] Docs, log, checklist, `PROGRESS.md`, local tag `gba-phase-2-done`.
 
 ## Out of scope
 Full memory map, open bus, IO registers, interrupts sources, timers, DMA, BIOS services, PPU, audio.
