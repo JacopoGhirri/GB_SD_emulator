@@ -32,11 +32,15 @@
 //! 2. Only `run_events` and `reschedule` write `next_event`.
 //! 3. Any register write that can change a schedule (TMxCNT_H, today) calls `reschedule`.
 //! 4. After `load_state`, `next_event` is recomputed (it is derived, never saved).
+//! 5. DMA needs no event of its own: triggers (register writes, VBlank/HBlank calls) mark
+//!    channels active, and `Gba::step` runs active channels at the next instruction boundary
+//!    ([`Bus::run_dma`]), before the CPU and before interrupts.
 //!
 //! The PPU timing below (VCOUNT, DISPSTAT flags) is derived from the cycle count, not scheduled:
 //! STAND-IN(phase 6) until the PPU exists.
 
 use crate::cartridge::Cartridge;
+use crate::dma::{self, Dma, Timing, UnitEnd};
 use crate::interrupts::{Interrupts, Irq};
 use crate::io::{self, HalfInfo, IO_SIZE, MEMCNT_MIRROR_MASK};
 use crate::keypad::Keypad;
@@ -99,6 +103,8 @@ const REGION_SRAM: u32 = 0xE;
 const REGION_SRAM_MIRROR: u32 = 0xF;
 
 pub const BIOS_SIZE: usize = 16 * 1024;
+/// First address of EWRAM: everything below is the BIOS or unmapped.
+const EWRAM_START: u32 = REGION_EWRAM << 24;
 const EWRAM_SIZE: usize = 256 * 1024;
 const IWRAM_SIZE: usize = 32 * 1024;
 const PALETTE_SIZE: usize = 1024;
@@ -224,6 +230,7 @@ pub struct Bus {
     pub(crate) interrupts: Interrupts,
     keypad: Keypad,
     timers: Timers,
+    pub(crate) dma: Dma,
     power: Power,
     /// The most recently fetched opcode (Thumb: the halfword in both halves): what unmapped
     /// reads return. STAND-IN(phase 12): GBATEK's per-region Thumb variants (BIOS/OAM/IWRAM mix
@@ -270,6 +277,7 @@ impl Bus {
             interrupts: Interrupts::new(),
             keypad: Keypad::new(),
             timers: Timers::new(),
+            dma: Dma::new(),
             power: Power::Running,
             open_bus: 0,
             // STAND-IN(phase 4): the HLE boot never executes BIOS code, so the latch starts at
@@ -703,6 +711,11 @@ impl Bus {
                     self.write_haltcnt(value);
                 }
             }
+            o if dma::cnt_h_channel(o).is_some() => {
+                if let Some(n) = dma::cnt_h_channel(o) {
+                    self.dma_write_control(n, value, lanes & info.write_mask);
+                }
+            }
             o if Self::timer_reg(o).is_some() => {
                 if let Some((index, high)) = Self::timer_reg(o) {
                     let old = self.timer_read_raw(index, high);
@@ -752,6 +765,114 @@ impl Bus {
         } else {
             self.timers.write_reload(index, value);
         }
+    }
+
+    // ---- DMA (GBATEK "GBA DMA Transfers"; the channel logic is in `dma.rs`) ----
+
+    fn io_word(&self, reg: u32) -> u32 {
+        u32::from(self.io_half(reg)) | u32::from(self.io_half(reg + 2)) << 16
+    }
+
+    /// A write to DMAxCNT_H: store the masked bits, then let the channel react to the enable
+    /// edge with the current SAD/DAD/CNT_L (write-only, kept in the plain storage).
+    fn dma_write_control(&mut self, n: usize, value: u16, mask: u16) {
+        let (sad, dad, cnt_l) = dma::register_offsets(n);
+        let off = cnt_l + 2;
+        let old = self.io_half(off);
+        let new = (old & !mask) | (value & mask);
+        self.set_io_half(off, new);
+        let (sad, dad, cnt_l) = (self.io_word(sad), self.io_word(dad), self.io_half(cnt_l));
+        if let Some(w) = self.dma.write_control(n, old, new, sad, dad, cnt_l) {
+            self.warnings.push(w);
+        }
+    }
+
+    /// True if a DMA channel wants the bus (the CPU must wait).
+    pub fn dma_active(&self) -> bool {
+        self.dma.active()
+    }
+
+    /// Start the channels waiting for VBlank. STAND-IN(phase 6): the PPU's timing state machine
+    /// calls this at the start of VBlank; until it exists only tests do.
+    pub fn dma_on_vblank(&mut self) {
+        self.dma.trigger(Timing::VBlank);
+    }
+
+    /// Start the channels waiting for HBlank. STAND-IN(phase 6): the PPU calls this at the start
+    /// of HBlank on visible lines only; until it exists only tests do.
+    pub fn dma_on_hblank(&mut self) {
+        self.dma.trigger(Timing::HBlank);
+    }
+
+    /// Run DMA until no channel is active. The CPU is paused meanwhile (GBATEK); a trigger that
+    /// fires during the transfer (from an event inside `tick`) takes over at the next unit if
+    /// its channel has a higher priority, because every unit picks the highest active channel.
+    pub fn run_dma(&mut self) {
+        while self.dma_step_unit() {}
+        // The CPU uses the bus next: the following DMA unit is non-sequential again.
+        self.dma.last_channel = None;
+    }
+
+    /// Transfer one unit of the highest-priority active channel; false if none is active.
+    pub fn dma_step_unit(&mut self) -> bool {
+        let Some(n) = self.dma.highest_active() else {
+            return false;
+        };
+        let ch = self.dma.channels[n];
+        if ch.fresh {
+            self.dma.channels[n].fresh = false;
+            let gamepak = |a: u32| matches!(decode(a).0, Region::Rom(_) | Region::Sram);
+            self.idle(if gamepak(ch.src) && gamepak(ch.dst) {
+                dma::DMA_GAMEPAK_INTERNAL_CYCLES
+            } else {
+                dma::DMA_INTERNAL_CYCLES
+            });
+        }
+        let kind = if self.dma.last_channel == Some(n) {
+            Access::S
+        } else {
+            Access::N
+        };
+        self.dma.last_channel = Some(n);
+        // Sources below EWRAM (BIOS, unmapped) give the DMA latch instead of memory
+        // (unverified: reference-emulator behaviour, see `Dma::latch`).
+        let readable = ch.src >= EWRAM_START;
+        if ch.unit() == 4 {
+            let v = if readable {
+                self.read32(ch.src, kind)
+            } else {
+                self.tick(self.access_cost(ch.src, Width::Word, kind));
+                self.dma.latch
+            };
+            self.dma.latch = v;
+            self.write32(ch.dst, v, kind);
+        } else {
+            let v = if readable {
+                self.read16(ch.src, kind) as u16
+            } else {
+                self.tick(self.access_cost(ch.src, Width::Half, kind));
+                (self.dma.latch >> ((ch.src & 2) * 8)) as u16
+            };
+            self.dma.latch = u32::from(v) * 0x0001_0001;
+            self.write16(ch.dst, v, kind);
+        }
+        // The write may have reprogrammed this very channel (DMA into its own CNT_H).
+        if self.dma.channels[n].state != dma::State::Active {
+            return true;
+        }
+        let (_, dad_reg, cnt_l_reg) = dma::register_offsets(n);
+        let (dad, cnt_l) = (self.io_word(dad_reg), self.io_half(cnt_l_reg));
+        if let UnitEnd::Finished { irq, disable } = self.dma.finish_unit(n, cnt_l, dad) {
+            if irq {
+                self.interrupts.request(Irq::dma(n), self.cycles);
+            }
+            if disable {
+                let off = cnt_l_reg + 2;
+                let v = self.io_half(off) & !dma::CNT_ENABLE;
+                self.set_io_half(off, v);
+            }
+        }
+        true
     }
 
     /// HALTCNT (GBATEK "GBA System Control"): any write halts; bit 7 asks for stop mode.
@@ -806,6 +927,7 @@ impl Bus {
         self.interrupts.save_state(w);
         self.keypad.save_state(w);
         self.timers.save_state(w);
+        self.dma.save_state(w);
         w.bool(self.power == Power::Halted);
         w.u32(self.open_bus);
         w.u32(self.bios_latch);
@@ -825,6 +947,7 @@ impl Bus {
         self.interrupts.load_state(r)?;
         self.keypad.load_state(r)?;
         self.timers.load_state(r)?;
+        self.dma.load_state(r)?;
         self.power = if r.bool()? {
             Power::Halted
         } else {
@@ -1138,6 +1261,157 @@ mod tests {
         b.tick((CYCLES_PER_LINE * 67) as u32);
         assert_eq!(b.peek16(IO + 6), 227);
         assert_eq!(b.peek16(IO + 4) & DISPSTAT_VBLANK, 0, "not in line 227");
+    }
+
+    /// Program channel `n` through the I/O registers, as the CPU would.
+    fn program_dma(b: &mut Bus, n: usize, sad: u32, dad: u32, count: u16, cnt_h: u16) {
+        let (s, d, c) = dma::register_offsets(n);
+        b.write32(IO + s, sad, Access::N);
+        b.write32(IO + d, dad, Access::N);
+        b.write16(IO + c, count, Access::N);
+        b.write16(IO + c + 2, cnt_h, Access::N);
+    }
+
+    const ENABLE_WORD: u16 = dma::CNT_ENABLE | dma::CNT_WORD;
+
+    #[test]
+    fn dma3_rom_to_iwram_costs_what_gbatek_says() {
+        let mut b = bus();
+        program_dma(&mut b, 3, 0x0800_0000, 0x0300_0000, 4, ENABLE_WORD);
+        assert!(b.dma_active(), "immediate timing starts at once");
+        let before = b.cycles();
+        b.run_dma();
+        // GBATEK "Transfer Rate/Timing": 2I + reads (1N + 3S) + writes (1N + 3S). ROM WS0 at
+        // WAITCNT 0: a word is N 5 + S 3 = 8 first, then S 3 + S 3 = 6; IWRAM 1 each.
+        assert_eq!(b.cycles() - before, 2 + (8 + 1) + 3 * (6 + 1));
+        assert_eq!(b.peek32(0x0300_000C), 0xABAB_ABAB);
+        assert!(!b.dma_active());
+        assert_eq!(b.peek16(IO + 0xDE) & dma::CNT_ENABLE, 0, "enable cleared");
+    }
+
+    #[test]
+    fn dma_16bit_copy_with_irq_and_alignment() {
+        let mut b = bus();
+        for i in 0..4u32 {
+            b.write16(0x0200_0000 + i * 2, 0x1000 + i as u16, Access::N);
+        }
+        b.write16(IO + REG_IE, 0x0200, Access::N);
+        // Misaligned addresses are forced to the halfword.
+        program_dma(
+            &mut b,
+            1,
+            0x0200_0001,
+            0x0300_0101,
+            4,
+            dma::CNT_ENABLE | dma::CNT_IRQ,
+        );
+        b.run_dma();
+        assert_eq!(b.peek16(0x0300_0100), 0x1000);
+        assert_eq!(b.peek16(0x0300_0106), 0x1003);
+        assert_eq!(b.interrupts.if_, Irq::Dma1.bit());
+    }
+
+    #[test]
+    fn dma0_cannot_reach_the_gamepak_and_reads_the_latch_below_ewram() {
+        let mut b = bus();
+        b.write32(0x0200_0000, 0xCAFE_F00D, Access::N);
+        program_dma(&mut b, 3, 0x0200_0000, 0x0300_0000, 1, ENABLE_WORD);
+        b.run_dma();
+        // DMA0SAD keeps 27 bits: 0x08000000 becomes 0 (the BIOS), which a DMA cannot read.
+        program_dma(&mut b, 0, 0x0800_0000, 0x0300_0010, 2, ENABLE_WORD);
+        assert_eq!(b.dma.channels[0].src, 0);
+        b.run_dma();
+        assert_eq!(b.peek32(0x0300_0010), 0xCAFE_F00D, "DMA latch");
+        assert_eq!(b.peek32(0x0300_0014), 0xCAFE_F00D);
+    }
+
+    #[test]
+    fn dma_writes_reach_io_registers() {
+        let mut b = bus();
+        // Two halfwords to TM0CNT_L/H: reload 0xFF00, then start (bit 7).
+        b.write16(0x0200_0000, 0xFF00, Access::N);
+        b.write16(0x0200_0002, 0x0080, Access::N);
+        program_dma(
+            &mut b,
+            3,
+            0x0200_0000,
+            IO + REG_TM0CNT_L,
+            2,
+            dma::CNT_ENABLE,
+        );
+        b.run_dma();
+        assert_eq!(
+            b.peek16(IO + REG_TM0CNT_L + 2),
+            0x0080,
+            "timer started by DMA"
+        );
+        b.tick(10);
+        assert!(b.peek16(IO + REG_TM0CNT_L) > 0xFF00, "and counting");
+    }
+
+    #[test]
+    fn hblank_dma_repeats_and_higher_priority_preempts() {
+        let mut b = bus();
+        for i in 0..8u32 {
+            b.write32(0x0200_0000 + i * 4, i, Access::N);
+        }
+        // DMA3: 8 words, immediate. Run two units by hand.
+        program_dma(&mut b, 3, 0x0200_0000, 0x0300_0000, 8, ENABLE_WORD);
+        assert!(b.dma_step_unit() && b.dma_step_unit());
+        assert_eq!(b.dma.channels[3].remaining, 6);
+        // DMA0: HBlank, repeat, increment+reload, one word each time.
+        let hblank = 2 << 12;
+        let reload = 3 << 5;
+        program_dma(
+            &mut b,
+            0,
+            0x0200_0010,
+            0x0300_0100,
+            1,
+            ENABLE_WORD | dma::CNT_REPEAT | hblank | reload,
+        );
+        assert_eq!(b.dma.highest_active(), Some(3), "armed, not active");
+        b.dma_on_hblank();
+        assert_eq!(b.dma.highest_active(), Some(0), "pre-empts DMA3");
+        assert!(b.dma_step_unit());
+        assert_eq!(b.peek32(0x0300_0100), 4);
+        assert_eq!(b.dma.channels[0].state, dma::State::Armed, "re-armed");
+        assert_eq!(b.dma.channels[3].remaining, 6, "DMA3 paused meanwhile");
+        b.run_dma();
+        assert_eq!(b.peek32(0x0300_001C), 7, "DMA3 resumed and finished");
+        b.dma_on_hblank();
+        b.run_dma();
+        assert_eq!(
+            b.peek32(0x0300_0100),
+            5,
+            "next HBlank: same destination, next source"
+        );
+        assert_ne!(
+            b.peek16(IO + 0xBA) & dma::CNT_ENABLE,
+            0,
+            "repeat keeps enable"
+        );
+    }
+
+    #[test]
+    fn dma_state_round_trip_mid_transfer() {
+        let mut b = bus();
+        for i in 0..8u32 {
+            b.write32(0x0200_0000 + i * 4, 0x100 + i, Access::N);
+        }
+        program_dma(&mut b, 2, 0x0200_0000, 0x0300_0000, 8, ENABLE_WORD);
+        b.dma_step_unit();
+        b.dma_step_unit();
+        let mut w = StateWriter::new();
+        b.save_state(&mut w);
+        let bytes = w.into_bytes();
+        let mut back = bus();
+        back.load_state(&mut StateReader::new(&bytes)).unwrap();
+        assert_eq!(back.dma, b.dma);
+        b.run_dma();
+        back.run_dma();
+        assert_eq!(back.cycles(), b.cycles());
+        assert_eq!(back.peek32(0x0300_001C), 0x107);
     }
 
     #[test]

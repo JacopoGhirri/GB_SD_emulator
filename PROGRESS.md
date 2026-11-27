@@ -90,8 +90,8 @@ Change one only with a dated note here saying why.
 - Known Game Boy accuracy failures are listed in `docs/ACCURACY.md`; they are not GBA work.
 
 ## Stand-ins open after G3 (`grep -rn "STAND-IN\|TEST-ONLY" crates/`; none for phase 3)
-- phase 4: BIOS SWI/undefined vectors only return; initial BIOS latch value; `Bios::Image` falls back to HLE; DMA
-  registers are plain storage.
+- phase 4: BIOS SWI/undefined vectors only return; initial BIOS latch value; `Bios::Image` falls back to HLE.
+  (DMA registers: done in G4, `dma.rs`.)
 - phase 5: SRAM region reads 0xFF; `save_data`/`load_save_data`/`take_save_dirty`.
 - phase 6: cycle-derived VCOUNT/DISPSTAT; `run_frame` boundary; framebuffer; LCD registers plain storage.
 - phase 9: audio; sound registers plain storage. phase 11: save states.
@@ -99,4 +99,4 @@ Change one only with a dated note here saying why.
 - TEST-ONLY (permanent, `cfg(test)`): `timer::ReferenceTimers` and the bus reference mode (horizon check).
 
 ## Next (resume here)
-1. Read `docs/phases/gba-04-dma-bios.md` and start G4.
+1. G4 in progress: DMA done (`dma.rs`, CNT_H write path, `Gba::step` runs active channels first). Next: HLE BIOS SWIs.

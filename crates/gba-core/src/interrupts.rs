@@ -37,6 +37,11 @@ impl Irq {
     pub fn timer(n: usize) -> Irq {
         [Irq::Timer0, Irq::Timer1, Irq::Timer2, Irq::Timer3][n & 3]
     }
+
+    /// DMA channel N's end-of-transfer source.
+    pub fn dma(n: usize) -> Irq {
+        [Irq::Dma0, Irq::Dma1, Irq::Dma2, Irq::Dma3][n & 3]
+    }
 }
 
 /// IE/IF bits 0-13 exist; 14-15 are unused.

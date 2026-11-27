@@ -8,6 +8,7 @@ mod bios;
 pub mod bus;
 pub mod cartridge;
 pub mod cpu;
+pub mod dma;
 pub mod interrupts;
 pub mod io;
 pub mod keypad;
@@ -157,6 +158,12 @@ impl Gba {
     /// (the bus picks the step) instead of idling one cycle at a time.
     pub fn step(&mut self) -> u32 {
         let before = self.bus.cycles();
+        // An active DMA owns the bus: the CPU (halted or not) and interrupts wait until it is
+        // done (GBATEK "GBA DMA Transfers").
+        if self.bus.dma_active() {
+            self.bus.run_dma();
+            return (self.bus.cycles() - before) as u32;
+        }
         if self.bus.power() == Power::Halted {
             if self.bus.interrupts.pending() {
                 self.bus.wake();

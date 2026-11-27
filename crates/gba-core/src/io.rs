@@ -10,7 +10,7 @@
 //!   upper-readable, lower-write-only word such as DMAxCNT_L/H).
 //!
 //! Registers whose hardware arrives in a later phase are plain storage with these masks: the LCD
-//! registers (phase G6), sound (G9) and DMA (G4). Their masks come from the GBATEK bit tables
+//! registers (phase G6) and sound (G9). Their masks come from the GBATEK bit tables
 //! but are only exercised once that component exists, hence the `STAND-IN` tags on those groups.
 //! The serial registers are plain storage for good: link cable is a non-goal (CLAUDE.md 1).
 //!
@@ -151,8 +151,9 @@ pub const WAVE_RAM: IoReg = rw(0x090, "WAVE_RAM", 16, 0xFFFF_FFFF);
 pub const FIFO_A: IoReg = w(0x0A0, "FIFO_A", 4, 0xFFFF_FFFF);
 pub const FIFO_B: IoReg = w(0x0A4, "FIFO_B", 4, 0xFFFF_FFFF);
 
-// ---- DMA (GBATEK "GBA DMA Transfers"). STAND-IN(phase 4): plain storage until DMA exists.
-// Source/destination are 27/28-bit depending on the channel; word counts 14/16-bit. ----
+// ---- DMA (GBATEK "GBA DMA Transfers"). SAD/DAD/CNT_L are write-only storage the channels copy
+// on enable; CNT_H writes go to `dma.rs` through the bus. Source/destination are 27/28-bit
+// depending on the channel (DMA0 cannot reach the GamePak); word counts 14/16-bit. ----
 pub const DMA0SAD: IoReg = w(0x0B0, "DMA0SAD", 4, 0x07FF_FFFF);
 pub const DMA0DAD: IoReg = w(0x0B4, "DMA0DAD", 4, 0x07FF_FFFF);
 pub const DMA0CNT_L: IoReg = w(0x0B8, "DMA0CNT_L", 2, 0x3FFF);
