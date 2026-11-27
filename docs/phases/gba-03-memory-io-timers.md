@@ -79,12 +79,15 @@ Control", "GBA Interrupt Control", "GBA Timers", "GBA Keypad Input", "BIOS RAM U
 - Keep `STAND-IN` tags honest: the PPU, DMA and sound registers are still storage here.
 
 ## Gate (definition of done)
-- [ ] jsmolka `memory.gba` passes (automated); `arm` and `thumb` still pass.
-- [ ] Timer, interrupt, mirroring, width-rule unit tests pass; the horizon-vs-slow-reference equivalence test passes.
-- [ ] Hand-assembled IRQ, HALT and WAITCNT tests pass.
-- [ ] Every I/O register in GBATEK's I/O map has a row in `io.rs` (or a listed exclusion with a reason).
-- [ ] `STAND-IN(phase 3)` grep is empty; remaining tags are for later phases and listed in PROGRESS.md.
-- [ ] fmt, clippy, full scoreboard green, Game Boy totals unchanged; docs, log, checklist, tag `gba-phase-3-done`.
+- [x] jsmolka `memory.gba` passes (automated); `arm` and `thumb` still pass. (`docs/log/gba-03.md`, "jsmolka memory.gba")
+- [x] Timer, interrupt, mirroring, width-rule unit tests pass; the horizon-vs-slow-reference equivalence test passes.
+  (log: "Unit tests", "Event horizon vs per-cycle reference")
+- [x] Hand-assembled IRQ, HALT and WAITCNT tests pass. (`tests/irq_timers.rs`; log: "Hand-assembled ROM tests")
+- [x] Every I/O register in GBATEK's I/O map has a row in `io.rs` (or a listed exclusion with a reason). (100 rows;
+  exclusions IR 0x136 and 3DS 0x4700000 in the module comment)
+- [x] `STAND-IN(phase 3)` grep is empty; remaining tags are for later phases and listed in PROGRESS.md. (log: "Stand-ins after G3")
+- [x] fmt, clippy, full scoreboard green, Game Boy totals unchanged; docs, log, checklist, tag `gba-phase-3-done`.
+  (log: "Scoreboard"; `docs/ACCURACY.md`)
 
 ## Out of scope
 DMA, SWI services, PPU timing (the TEST-ONLY VCOUNT stub from G2 stays until G6), save memory, sound.

@@ -1,6 +1,6 @@
 # PROGRESS — Game Boy Advance support
 
-**Current phase:** G3 Memory map, I/O, interrupts, timers (G2 done, tag `gba-phase-2-done`). **Last updated:** 2026-11-27.
+**Current phase:** G4 DMA and the HLE BIOS (G3 done, tag `gba-phase-3-done`). **Last updated:** 2026-11-27.
 
 This file is the *current status page*: keep it under about 150 lines. Real command output and long evidence go in
 `docs/log/gba-NN.md` (one file per phase, you create it); this file only summarises and points there. The finished
@@ -10,12 +10,12 @@ Game Boy project's full log (678 lines) is archived at `docs/archive/gb_markdown
 - **The Game Boy / Game Boy Color emulator is finished and released** (git tag `game_boy_emulator_released`, commit
   `5bc29e2`). Baseline the GBA work must never lower: `scripts/run_all_tests.sh` -> 337 passed, 0 failed, 1
   deliberate skip (WSL, 2026-11-17). Re-measured in G0: unchanged, plus 29 new GBA tests (366 passed, 0 failed, 2 deliberate skips).
-- **GBA work: the CPU runs (G2).** `gba-core` has the ARM7TDMI (ARM + Thumb) on a cycle-accounted bus, an HLE
-  vector stub and the post-boot state; jsmolka `arm`/`thumb` and all five FuzzARM ROMs pass. No PPU, I/O, interrupts,
-  DMA, saves or audio yet. `gba-cli run <rom> --frames N [--trace F] [--expect-reg rN=V]` runs ROMs headlessly. Instructions: `CLAUDE.md`, then the current phase file in
+- **GBA work: CPU (G2) and system (G3).** `gba-core` has the ARM7TDMI (ARM + Thumb) on a cycle-accounted bus with
+  the real memory map, a named I/O register table, open bus, interrupts, timers on an event horizon, keypad and HALT;
+  jsmolka `arm`/`thumb`/`memory` and all five FuzzARM ROMs pass. No PPU, DMA, BIOS services, saves or audio yet. `gba-cli run <rom> --frames N [--trace F] [--expect-reg rN=V]` runs ROMs headlessly. Instructions: `CLAUDE.md`, then the current phase file in
   `docs/phases/`. Phase index is in `CLAUDE.md` section 11.
 - **Checks:** `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`,
-  `scripts/run_all_tests.sh` (G2 gate: 426 passed, 0 failed, 2 deliberate skips), `scripts/check_docs.sh`. Build and test in WSL:
+  `scripts/run_all_tests.sh` (G3 gate: 463 passed, 0 failed, 2 deliberate skips; Game Boy rows unchanged), `scripts/check_docs.sh`. Build and test in WSL:
   `wsl bash -lc "cd /mnt/c/Users/jacop/Desktop/projects/GB_SD_emulator && CARGO_TARGET_DIR=~/gb-target scripts/run_all_tests.sh"`.
 - **Git:** `master` tracks `origin/master`. The remote tag `game_boy_emulator_released` exists. Commits and phase
   tags are local until the owner says to push (CLAUDE.md section 7, rule 9).
@@ -24,7 +24,7 @@ Game Boy project's full log (678 lines) is archived at `docs/archive/gb_markdown
 - [x] G0 Bootstrap (evidence: `docs/log/gba-00.md`; first remote CI run pending, owner): scope switch, `gba-core`/`gba-cli` skeleton, pinned test ROMs, harness, CI
 - [x] G1 Frontend (evidence: `docs/log/gba-01.md`; owner desktop check owner-reported 2026-11-27): `Console` abstraction, Game Boy only, zero behaviour change
 - [x] G2 CPU (evidence: `docs/log/gba-02.md`): ARM7TDMI, ARM + Thumb, cycle-accounted; jsmolka arm/thumb and FuzzARM pass
-- [ ] G3 Memory map, I/O, interrupts, timers, wait states
+- [x] G3 Memory map, I/O, interrupts, timers, wait states (evidence: `docs/log/gba-03.md`): jsmolka memory passes
 - [ ] G4 DMA and the HLE BIOS
 - [ ] G5 Backup memory (SRAM, Flash, EEPROM) and save files
 - [ ] G6 PPU I: timing, backgrounds, debug dumps
@@ -67,6 +67,16 @@ Change one only with a dated note here saying why.
   - Unverified choices: post-boot R0-R12 = 0 and CPSR = System with I=F=0; multiply leaves C unchanged; MRS SPSR in
     User/System returns CPSR; exception return without SPSR leaves CPSR; condition 0xF never executes.
   - The CPU landed in one commit, not one per instruction group: both ROMs passed on the first run.
+- **G3 decisions (2026-11-27, details in `docs/log/gba-03.md`):**
+  - `bus::decode` is the single region/mirror decision; I/O goes through the `io.rs` table at halfword granularity.
+    Unreadable I/O halves read 0 if the other half of the word reads, else open bus (upper-readable case unverified).
+  - Open bus = last fetched opcode; BIOS latch = last BIOS fetch. The BIOS IRQ handler has no flag side effects
+    (GBATEK listing); our stub was already that shape. Post-BIOS I/O: POSTFLG = 1, SOUNDBIAS = 0x200 only.
+  - Unverified constants, G12 decides with timing ROMs: `IRQ_LATENCY_CYCLES` = 0, `TIMER_START_DELAY` = 0, prescaler
+    phase relative to timer start, KEYCNT evaluated on change. Stop mode = halt + warning.
+  - Event horizon: `tick` processes events only at `next_event`; guarded by a per-cycle reference equivalence test.
+  - Deviation: the memory map, interrupts/keypad/HALT and timers landed in one code commit (shared I/O dispatch);
+    jsmolka `t052` actually runs in bitmap mode 4 (its `bic` leaves bit 2), noted in the log.
 
 ## Owner inputs
 - [ ] GBA game titles and ROM location: **ask at the start of G8, not earlier** (record titles, game codes, detected
@@ -79,17 +89,14 @@ Change one only with a dated note here saying why.
   the Game Boy project closed. Check CI status with the owner once.
 - Known Game Boy accuracy failures are listed in `docs/ACCURACY.md`; they are not GBA work.
 
-## Stand-ins open after G2 (`grep -rn "STAND-IN\|TEST-ONLY" crates/`; no TEST-ONLY exists)
-- phase 3: open bus, I/O register behaviour, byte writes to video memory (`bus.rs`); no event horizon in
-  `Bus::tick`; KEYINPUT read inside the bus.
-- phase 4: BIOS SWI/undefined vectors only return; BIOS open-bus reads; `Bios::Image` falls back to HLE.
+## Stand-ins open after G3 (`grep -rn "STAND-IN\|TEST-ONLY" crates/`; none for phase 3)
+- phase 4: BIOS SWI/undefined vectors only return; initial BIOS latch value; `Bios::Image` falls back to HLE; DMA
+  registers are plain storage.
 - phase 5: SRAM region reads 0xFF; `save_data`/`load_save_data`/`take_save_dirty`.
-- phase 6: cycle-derived VCOUNT/DISPSTAT; `run_frame` boundary; framebuffer. phase 9: audio. phase 11: save states.
-
-## G3 in progress (2026-11-27)
-- Code landed: real memory map (`bus::decode`), named I/O table (`io.rs`), open bus, BIOS read protection, 8-bit
-  video-write rules, ROM-past-end pattern, MEMCNT (0x4000800) EWRAM waits, interrupts, keypad, HALT, lazy timers on
-  an event horizon (+ per-cycle reference test), state for all of them. jsmolka `memory.gba` passes.
+- phase 6: cycle-derived VCOUNT/DISPSTAT; `run_frame` boundary; framebuffer; LCD registers plain storage.
+- phase 9: audio; sound registers plain storage. phase 11: save states.
+- phase 12: open-bus per-region Thumb variants; prefetch buffer (WAITCNT bit 14 stored only); MEMCNT bits 0/5.
+- TEST-ONLY (permanent, `cfg(test)`): `timer::ReferenceTimers` and the bus reference mode (horizon check).
 
 ## Next (resume here)
-1. Finish G3: hand-assembled IRQ/HALT/WAITCNT tests, log `docs/log/gba-03.md`, gate.
+1. Read `docs/phases/gba-04-dma-bios.md` and start G4.
