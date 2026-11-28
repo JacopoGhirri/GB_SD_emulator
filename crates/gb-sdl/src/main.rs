@@ -23,6 +23,7 @@ mod menu;
 mod pacing;
 mod palette;
 mod png;
+mod rtc_file;
 mod save;
 mod video;
 

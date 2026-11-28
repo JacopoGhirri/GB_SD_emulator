@@ -5,7 +5,8 @@
 //! `--save` (load the battery backup before the run, write it atomically after); phase G6 adds
 //! screenshots, `--compare`, frame hashes and the debug dumps (`dump.rs`); phase G8 adds `--input`
 //! (replay an input script recorded with `gb-sdl --record`); phase G9 adds `--wav` (the audio of
-//! the run as a 48 kHz 16-bit stereo WAV). The CLI never prints made-up results.
+//! the run as a 48 kHz 16-bit stereo WAV); phase G10 adds `--rtc-base` / `--rtc-offset` (the
+//! cartridge clock's start time). The CLI never prints made-up results.
 
 mod dump;
 mod image;
@@ -101,6 +102,16 @@ struct RunArgs {
     /// Load the battery backup from this file before running and write it after.
     #[arg(long, value_name = "FILE")]
     save: Option<PathBuf>,
+
+    /// Start the cartridge clock at this Unix time (seconds) instead of the fixed default
+    /// 2000-01-01 00:00:00 UTC. The run stays deterministic: the value is the only time input.
+    #[arg(long, value_name = "UNIX_SECONDS", allow_hyphen_values = true)]
+    rtc_base: Option<i64>,
+
+    /// The clock offset a game set in an earlier session (the `offset_seconds` of a gb-sdl `.rtc`
+    /// file).
+    #[arg(long, value_name = "SECONDS", allow_hyphen_values = true)]
+    rtc_offset: Option<i64>,
 
     /// After the run, write each background layer alone (bg0-3.png, transparent = magenta), the
     /// OBJ layer (obj.png, and obj_prio0-3.png per priority), the OBJ window region (objwin.png)
@@ -426,6 +437,12 @@ fn run(args: RunArgs) -> ExitCode {
         None => Bios::Hle,
     };
     let mut gba = Gba::new(cart, GbaConfig { bios });
+    if let Some(base) = args.rtc_base {
+        gba.set_rtc_base(base);
+    }
+    if let Some(offset) = args.rtc_offset {
+        gba.set_rtc_offset(offset);
+    }
     gba.set_sample_rate(WAV_RATE);
 
     println!("ROM:          {}", args.rom.display());
@@ -442,6 +459,12 @@ fn run(args: RunArgs) -> ExitCode {
     println!("Backup:       {}", backup_name(backup));
     for warning in gba.take_warnings() {
         println!("warning: {warning}");
+    }
+    if gba.rtc_offset() != args.rtc_offset.unwrap_or(0) {
+        println!(
+            "RTC offset:   {} s (the game set the clock)",
+            gba.rtc_offset()
+        );
     }
     if let Some(path) = &args.save {
         if let Err(e) = load_save(&mut gba, path) {
@@ -478,6 +501,12 @@ fn run(args: RunArgs) -> ExitCode {
     code = code.max(final_outputs(&gba, &args, &dumps));
     for warning in gba.take_warnings() {
         println!("warning: {warning}");
+    }
+    if gba.rtc_offset() != args.rtc_offset.unwrap_or(0) {
+        println!(
+            "RTC offset:   {} s (the game set the clock)",
+            gba.rtc_offset()
+        );
     }
     if let Some(path) = &args.save {
         if let Err(e) = store_save(&gba, path) {

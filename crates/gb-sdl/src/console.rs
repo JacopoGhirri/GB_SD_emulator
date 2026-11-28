@@ -109,6 +109,15 @@ pub trait Console {
     }
     /// Stamp the save data with the current time (before `save_data` is read).
     fn rtc_stamp(&mut self, _now: u64) {}
+    /// GBA cartridge clock (phase G10): start it at host Unix time `now`, moved by the `offset`
+    /// the game set in an earlier session (kept in the `.rtc` sidecar). Not called while
+    /// recording, so recordings run on the core's fixed default time.
+    fn start_clock(&mut self, _now: u64, _offset: i64) {}
+    /// The offset to keep in the sidecar; `None` for consoles without such a clock (the Game
+    /// Boy's MBC3 clock lives in its save footer instead).
+    fn clock_offset(&self) -> Option<i64> {
+        None
+    }
     fn save_state(&self) -> Result<Vec<u8>, String>;
     /// A failed load leaves the machine unchanged.
     fn load_state(&mut self, bytes: &[u8]) -> Result<(), String>;
@@ -323,6 +332,16 @@ impl Console for GbaConsole {
     }
     fn take_save_dirty(&mut self) -> bool {
         self.gba.take_save_dirty()
+    }
+    fn start_clock(&mut self, now: u64, offset: i64) {
+        self.gba
+            .set_rtc_base(i64::try_from(now).unwrap_or(i64::MAX));
+        self.gba.set_rtc_offset(offset);
+    }
+    fn clock_offset(&self) -> Option<i64> {
+        // Every GBA cartridge has the GPIO port (no per-game detection); a game that never
+        // touches the clock keeps offset 0 and never gets a sidecar file.
+        Some(self.gba.rtc_offset())
     }
     fn save_state(&self) -> Result<Vec<u8>, String> {
         // STAND-IN(phase 11): GBA save states.

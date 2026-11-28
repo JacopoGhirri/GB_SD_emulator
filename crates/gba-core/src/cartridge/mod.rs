@@ -1,9 +1,12 @@
-//! Cartridge: the ROM image, its parsed header, the detected backup type and the backup chips.
+//! Cartridge: the ROM image, its parsed header, the detected backup type, the backup chips, and
+//! the GPIO port with its real-time clock.
 
 mod backup;
 mod eeprom;
 mod flash;
+mod gpio;
 mod header;
+pub mod rtc;
 mod sram;
 
 pub use backup::{
@@ -12,6 +15,7 @@ pub use backup::{
 };
 pub use eeprom::{Eeprom, EepromSize};
 pub use flash::{Flash, FlashState};
+pub use gpio::Gpio;
 pub use sram::Sram;
 
 use crate::state::{StateError, StateReader, StateWriter};

@@ -4,8 +4,9 @@
 //! bus with the real memory map, I/O registers, interrupts, timers, keypad and HALT (phase G3),
 //! the four DMA channels and the high-level BIOS (SWI services in Rust, phase G4), the
 //! cartridge backup chips: SRAM, Flash and EEPROM (phase G5), and the PPU's display timing and
-//! background renderer, modes 0-5 (phase G6); every `STAND-IN(phase N)` is replaced by the phase
-//! named in its tag.
+//! background renderer, modes 0-5 (phase G6), sprites and effects (G7), sound (G9), and the
+//! cartridge GPIO port with its real-time clock (G10); every `STAND-IN(phase N)` is replaced by
+//! the phase named in its tag.
 
 mod apu;
 mod bios;
@@ -22,6 +23,7 @@ pub mod state;
 pub mod timer;
 
 pub use bus::{CYCLES_PER_FRAME, CYCLES_PER_LINE};
+pub use cartridge::rtc::DEFAULT_RTC_BASE;
 pub use cartridge::{BackupType, Cartridge, CartridgeError, Header, SaveError};
 pub use io::IoReg;
 pub use ppu::debug::{DebugImage, DEBUG_TRANSPARENT};
@@ -357,6 +359,28 @@ impl Gba {
     /// True if the backup contents changed since the last call (the frontend flushes then).
     pub fn take_save_dirty(&mut self) -> bool {
         self.bus.backup.take_dirty()
+    }
+
+    // ---- Cartridge real-time clock (phase G10). The core never reads a clock: the chip shows
+    // `base + offset + emulated seconds`. ----
+
+    /// Host Unix time (seconds) at power-on, stamped by the frontend when the game starts.
+    /// Without this call the base is [`DEFAULT_RTC_BASE`] (2000-01-01 00:00:00), so headless
+    /// runs and input replays are deterministic.
+    pub fn set_rtc_base(&mut self, unix_seconds: i64) {
+        self.bus.gpio.rtc.set_base(unix_seconds);
+    }
+
+    /// Seconds between what the game set the clock to and the host time. It changes only when
+    /// the game writes the clock; the frontend keeps it between sessions, so the clock runs on
+    /// while the console is off, as a real cartridge's does.
+    pub fn rtc_offset(&self) -> i64 {
+        self.bus.gpio.rtc.offset()
+    }
+
+    /// Restore the offset kept from an earlier session (call with [`Gba::set_rtc_base`]).
+    pub fn set_rtc_offset(&mut self, offset: i64) {
+        self.bus.gpio.rtc.set_offset(offset);
     }
 
     /// STAND-IN(phase 11): empty snapshot.

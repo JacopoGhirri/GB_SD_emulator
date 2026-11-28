@@ -48,7 +48,7 @@
 //! still decides their mirrors, widths and register masks, then forwards to it.
 
 use crate::apu::{self, Apu};
-use crate::cartridge::{BackupMemory, Cartridge};
+use crate::cartridge::{BackupMemory, Cartridge, Gpio};
 use crate::dma::{self, Dma, UnitEnd};
 use crate::interrupts::{Interrupts, Irq};
 use crate::io::{self, HalfInfo, IO_SIZE, MEMCNT_MIRROR_MASK};
@@ -228,6 +228,8 @@ pub struct Bus {
     pub cart: Cartridge,
     /// The battery-backed chip (SRAM, Flash, EEPROM or none), from the ROM's ID string.
     pub(crate) backup: BackupMemory,
+    /// The GPIO port in the ROM space and the real-time clock behind it (phase G10).
+    pub(crate) gpio: Gpio,
     bios: Vec<u8>,
     ewram: Vec<u8>,
     iwram: Vec<u8>,
@@ -286,6 +288,7 @@ impl Bus {
         }
         Bus {
             backup: BackupMemory::new(cart.backup_type()),
+            gpio: Gpio::new(),
             cart,
             bios,
             ewram: vec![0; EWRAM_SIZE],
@@ -370,6 +373,7 @@ impl Bus {
     pub fn take_warnings(&mut self) -> Vec<String> {
         let mut out = std::mem::take(&mut self.warnings);
         out.extend(self.backup.take_warnings());
+        out.extend(self.gpio.take_warnings());
         out
     }
 
@@ -730,12 +734,18 @@ impl Bus {
             Region::Vram => le(&self.ppu.vram),
             Region::Oam => le(&self.ppu.oam),
             Region::Rom(_) if self.in_eeprom_window(addr) => u16::from(self.backup.eeprom_peek()),
-            Region::Rom(_) => match self.cart.rom().get(off..off + 2) {
-                Some(b) => u16::from_le_bytes([b[0], b[1]]),
-                // Past the end of the image: the GamePak's multiplexed address/data lines
-                // leave the low address halfword on the bus ("Unpredictable Things").
-                None => (addr >> 1) as u16,
-            },
+            Region::Rom(_) => {
+                // A readable GPIO port hides the ROM bytes under it.
+                if let Some(port) = self.gpio.read16(off as u32) {
+                    return port;
+                }
+                match self.cart.rom().get(off..off + 2) {
+                    Some(b) => u16::from_le_bytes([b[0], b[1]]),
+                    // Past the end of the image: the GamePak's multiplexed address/data lines
+                    // leave the low address halfword on the bus ("Unpredictable Things").
+                    None => (addr >> 1) as u16,
+                }
+            }
             // 8-bit bus: the byte in both lanes (0xFF without an SRAM/Flash chip).
             Region::Sram => u16::from(self.backup.window_peek(off as u32)) * 0x0101,
             Region::Unmapped => self.open_bus_half(addr),
@@ -786,6 +796,11 @@ impl Bus {
             Region::Oam => &mut self.ppu.oam,
             Region::Io => {
                 self.io_write16(off as u32, value, lanes);
+                return;
+            }
+            // ROM is read-only, except for the GPIO port's three registers.
+            Region::Rom(_) if Gpio::in_window(off as u32) => {
+                self.gpio.write16(off as u32, value, self.cycles);
                 return;
             }
             _ => return,
@@ -1143,6 +1158,7 @@ impl Bus {
         w.u64(self.cycles);
         w.bool(self.stop_warned);
         self.backup.save_state(w);
+        self.gpio.save_state(w);
     }
 
     pub fn load_state(&mut self, r: &mut StateReader) -> Result<(), StateError> {
@@ -1167,6 +1183,7 @@ impl Bus {
         self.cycles = r.u64()?;
         self.stop_warned = r.bool()?;
         self.backup.load_state(r)?;
+        self.gpio.load_state(r)?;
         // Derived, never saved (invariant 4).
         self.reschedule();
         Ok(())

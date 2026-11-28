@@ -1,11 +1,15 @@
 # gba-cli run --hash-at values of owner_gba_2.input. Screens: forest intro, title, professor,
-# player sprite, truck text, "Would you like to save" prompt, "SAVING...", truck after saving.
+# player in the moving truck, truck text, "Would you like to save" prompt, "SAVING...", truck after saving.
 # Approved by the agent on the owner's delegation, 2026-11-28 (phase G8 gate).
+# Phase G10 (2026-11-28): with the cartridge RTC working, owner GBA ROM 2's dialogue timing shifts a little
+# (same scenes, text further along), so 2500 and 9000 were re-hashed and the 6000 checkpoint
+# (now an all-black fade) moved to 6100. Frames 700, 1250 and 10900-11600 are unchanged.
+# Evidence: docs/log/gba-10.md.
 700 997aeeb180fe8bde
 1250 726f826817ef8dc0
-2500 fb820f26f314620d
-6000 500cd1a580d944ee
-9000 57576f8434a8a1b4
+2500 e049be3e19a590f3
+6100 cb47dd38757e5cdd
+9000 83bd35d940dcd57a
 10900 b28de5a4207f176b
 11050 bef2d7954a532330
 11600 033543e3fa4d02aa

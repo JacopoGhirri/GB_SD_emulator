@@ -3,6 +3,9 @@
 //!
 //! Writes are atomic: data goes to `<rom>.sav.tmp` and is renamed over the real file, so a
 //! crash or power loss mid-write leaves either the old or the new save, never a torn one.
+//!
+//! A GBA game's cartridge clock offset lives beside the save in `<rom>.rtc` (`rtc_file.rs`),
+//! loaded and flushed together with it.
 
 use std::fs;
 use std::io;
@@ -10,6 +13,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use crate::console::Console;
+use crate::rtc_file;
 
 /// How often a changed save is flushed while playing.
 pub const FLUSH_INTERVAL: Duration = Duration::from_secs(30);
@@ -51,6 +55,68 @@ pub struct SaveFile {
     last_flush: Instant,
     /// A write failed: try again at the next flush even if the console reports no new change.
     retry: bool,
+    /// The GBA cartridge clock's sidecar; `None` for consoles without one and while recording.
+    clock: Option<ClockFile>,
+}
+
+/// The `.rtc` sidecar of a GBA game (phase G10).
+struct ClockFile {
+    path: PathBuf,
+    /// The offset in the file (0 when there is none): written again only when the game changes it.
+    last: i64,
+}
+
+impl ClockFile {
+    /// Start the console's clock at the host time with the kept offset. A damaged file is moved
+    /// to `.rtc.bad` (never overwritten) and the clock starts at the host time.
+    fn open(path: PathBuf, console: &mut dyn Console) -> Option<ClockFile> {
+        console.clock_offset()?;
+        let offset = match fs::read_to_string(&path) {
+            Ok(text) => match rtc_file::parse(&text) {
+                Ok(offset) => {
+                    eprintln!(
+                        "cartridge clock: the game's offset is {offset} s (from {})",
+                        path.display()
+                    );
+                    offset
+                }
+                Err(why) => {
+                    let bad = path.with_extension("rtc.bad");
+                    eprintln!(
+                        "warning: {} {why}. Not using it; moved to {}.",
+                        path.display(),
+                        bad.display()
+                    );
+                    if let Err(e) = fs::rename(&path, &bad) {
+                        eprintln!("warning: could not move the bad clock file aside: {e}");
+                    }
+                    0
+                }
+            },
+            Err(e) if e.kind() == io::ErrorKind::NotFound => 0,
+            Err(e) => {
+                eprintln!("warning: cannot read {}: {e}", path.display());
+                0
+            }
+        };
+        console.start_clock(unix_now(), offset);
+        Some(ClockFile { path, last: offset })
+    }
+
+    /// Write the offset if the game changed it since the last write.
+    fn flush(&mut self, console: &dyn Console) {
+        let Some(offset) = console.clock_offset() else {
+            return;
+        };
+        if offset == self.last {
+            return;
+        }
+        match write_atomic(&self.path, rtc_file::format(offset).as_bytes()) {
+            Ok(()) => self.last = offset,
+            // `last` is unchanged, so the next flush tries again.
+            Err(e) => eprintln!("error: could not write {}: {e}", self.path.display()),
+        }
+    }
 }
 
 impl SaveFile {
@@ -65,6 +131,7 @@ impl SaveFile {
             last_written: Vec::new(),
             last_flush: Instant::now(),
             retry: false,
+            clock: None,
         }
     }
 
@@ -80,6 +147,8 @@ impl SaveFile {
             last_written: Vec::new(),
             last_flush: Instant::now(),
             retry: false,
+            // Before the battery check: a clock does not need battery-backed memory.
+            clock: ClockFile::open(path.with_extension("rtc"), console),
         };
         if !enabled {
             return file;
@@ -118,10 +187,16 @@ impl SaveFile {
 
     /// Write the save if it changed since the last write (`force` skips the 30 s timer).
     pub fn flush(&mut self, console: &mut dyn Console, force: bool) {
-        if !self.enabled || (!force && self.last_flush.elapsed() < FLUSH_INTERVAL) {
+        if !force && self.last_flush.elapsed() < FLUSH_INTERVAL {
             return;
         }
         self.last_flush = Instant::now();
+        if let Some(clock) = self.clock.as_mut() {
+            clock.flush(console);
+        }
+        if !self.enabled {
+            return;
+        }
         // Cheap check first: a GBA reports whether its backup chip was written at all.
         if !console.take_save_dirty() && !self.retry {
             return;
@@ -229,6 +304,77 @@ mod tests {
         // Nothing changed since loading: even a forced flush (quit) writes nothing.
         file.flush(c.as_mut(), true);
         assert!(!p.exists());
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    fn flash_console() -> Box<dyn Console> {
+        let rom = crate::console::spin_rom(Some(b"FLASH1M_V103"));
+        crate::console::open_console(Path::new("g.gba"), rom, None).unwrap()
+    }
+
+    #[test]
+    fn the_kept_clock_offset_is_loaded_and_only_changes_are_written() {
+        let dir = temp_dir("rtc");
+        let sav = dir.join("g.gba.sav");
+        let rtc = dir.join("g.gba.rtc");
+        let mut c = flash_console();
+        // No sidecar: offset 0, and nothing is written while the game leaves the clock alone.
+        let mut file = SaveFile::open(&sav, c.as_mut());
+        assert_eq!(c.clock_offset(), Some(0));
+        file.flush(c.as_mut(), true);
+        assert!(!rtc.exists());
+        // The game sets its clock (simulated through the same hook): the offset is written.
+        c.start_clock(unix_now(), -96);
+        file.flush(c.as_mut(), true);
+        assert_eq!(fs::read_to_string(&rtc).unwrap(), rtc_file::format(-96));
+        // The next session starts with it.
+        let mut c2 = flash_console();
+        let _file = SaveFile::open(&sav, c2.as_mut());
+        assert_eq!(c2.clock_offset(), Some(-96));
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_damaged_clock_file_is_moved_aside() {
+        let dir = temp_dir("rtc-bad");
+        let sav = dir.join("g.gba.sav");
+        let rtc = dir.join("g.gba.rtc");
+        fs::write(&rtc, "garbage").unwrap();
+        let mut c = flash_console();
+        let mut file = SaveFile::open(&sav, c.as_mut());
+        assert_eq!(c.clock_offset(), Some(0));
+        assert!(!rtc.exists());
+        assert_eq!(
+            fs::read_to_string(dir.join("g.gba.rtc.bad")).unwrap(),
+            "garbage"
+        );
+        c.start_clock(unix_now(), 5);
+        file.flush(c.as_mut(), true);
+        assert_eq!(
+            fs::read_to_string(dir.join("g.gba.rtc.bad")).unwrap(),
+            "garbage",
+            "never overwritten"
+        );
+        assert_eq!(fs::read_to_string(&rtc).unwrap(), rtc_file::format(5));
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_disabled_save_file_never_touches_the_clock_file() {
+        let dir = temp_dir("rtc-rec");
+        let sav = dir.join("g.gba.sav");
+        let rtc = dir.join("g.gba.rtc");
+        fs::write(&rtc, rtc_file::format(1000)).unwrap();
+        let mut c = flash_console();
+        let mut file = SaveFile::disabled(&sav);
+        assert_eq!(
+            c.clock_offset(),
+            Some(0),
+            "recordings use the fixed default clock"
+        );
+        c.start_clock(0, 7);
+        file.flush(c.as_mut(), true);
+        assert_eq!(fs::read_to_string(&rtc).unwrap(), rtc_file::format(1000));
         let _ = fs::remove_dir_all(dir);
     }
 
