@@ -1,6 +1,6 @@
 # PROGRESS — Game Boy Advance support
 
-**Current phase:** G13 Polish, robustness, packaging, documentation, release (G12 done, tag `gba-phase-12-done`).
+**Current phase:** G13 Polish, robustness, packaging, documentation, release (in progress; G12 done, tag `gba-phase-12-done`).
 **Last updated:** 2026-11-28.
 
 This file is the *current status page*: keep it under about 150 lines. Real command output and long evidence go in
@@ -45,7 +45,7 @@ Game Boy project's full log (678 lines) is archived at `docs/archive/gb_markdown
 - [x] G10 Cartridge RTC (evidence: `docs/log/gba-10.md`; owner gate waived 2026-11-28, agent's checks accepted): GPIO + S-3511, `.rtc` sidecar; owner GBA ROM 2's clock set and relaunch checked by the agent
 - [x] G11 Save states (evidence: `docs/log/gba-11.md`; owner gate waived 2026-11-28, agent tested F5/F6/F8 on Xvfb): `GBAS` container, 22 stress/error tests, 67/68 fields caught, owner GBA ROM 1 state check
 - [x] G12 Accuracy triage and performance (evidence: `docs/log/gba-12.md`; Deck performance report deferred to G13 by the owner 2026-11-28; no toolchain): prefetch buffer, alyosha sweep 28/102, triage table, >= 3.3x real time
-- [ ] G13 Polish, robustness, packaging, documentation, release
+- [ ] G13 Polish, robustness, packaging, documentation, release (session 1 done, evidence: `docs/log/gba-13.md`; see "Next" for what is left)
 
 ## Decisions already made (plan authors; the owner asked for minimal steering, so these are defaults)
 Change one only with a dated note here saying why.
@@ -210,5 +210,28 @@ Change one only with a dated note here saying why.
   Owner GBA ROMs 1 and 2 save fine.
 
 ## Next (resume here)
-1. G13 (polish, robustness, packaging, documentation, release): read `docs/phases/gba-13-polish-release.md`.
-   Include the deferred G12 Deck performance check in the owner's Deck test of the package.
+G13 session 1 (2026-11-28) was stopped early by the owner; done and committed: robustness suite (2 HLE BIOS bugs
+fixed: affine overflow panic, 373 s hang from a garbage count), audit, dead-code pass, doctor-log cache + seconds
+column in the scoreboard, package `--self-test`, README / ARCHITECTURE (GBA section 10) / STEAMDECK (section 14) /
+package README rewritten. Checked before the commit: fmt, clippy `-D warnings`, `gba-core` unit + robustness + PPU
++ bios tests, `gba-cli` and `gb-sdl` tests. **The full `run_all_tests.sh` was NOT re-run after these changes.**
+
+Left to close G13 (in this order):
+1. Run the full `scripts/run_all_tests.sh` in WSL: must be 0 failed, 748 + 11 new (9 robustness, 2 swi unit) =
+   759 passed expected; record the wall time (target ~10 min, check the doctor-log cache worked).
+2. Robustness deep sweep: `GBA_ROBUSTNESS_SCALE=3 cargo test -p gba-core --test robustness <name> -- --nocapture`
+   per test, read the `slow step:` lines; a 20x run spent >40 CPU-min in one test without failing. Fix the root
+   cause if it is a near-hang (likely another HLE BIOS service with a huge count/length), add a regression test.
+3. Task A.2: run `gba-cli` and `gb-sdl` (Xvfb) on generated corrupt `.gba`/`.sav`/`.rtc`/state files (not
+   committed): one-line error + exit 1, bad `.sav` moved to `.sav.bad`. Log the output.
+4. Build the package (`scripts/package_deck.sh`), smoke-test it on Xvfb (.gb/.gbc/.gba in the list, a GBA game
+   boots, saves, state slots).
+5. Docs still to do: `docs/ACCURACY.md` (paste the new table with the seconds column, add a GBA robustness line),
+   `docs/REFERENCES.md` check, CLAUDE.md (phase index ticked, layout, "GBA lessons" list in section 12), this
+   file's top summary as the finished-project page, tick/annotate every phase gate checklist G0-G13,
+   `scripts/check_docs.sh`.
+6. Owner: Deck test of the package (`docs/STEAMDECK.md` section 14, incl. the deferred G12 CPU-use / frame-drop
+   check), first remote CI run, decide on the shared-crate proposal (`docs/log/gba-13.md`, ~200 duplicated lines
+   between `gb-cli` and `gba-cli`), whether to push.
+7. Gate commit, local tag `gba-phase-13-done` after the owner's report; propose (do not run)
+   `git tag -a gba_emulator_released -m "Game Boy Advance support released"`.

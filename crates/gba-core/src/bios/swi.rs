@@ -196,25 +196,45 @@ fn soft_reset(cpu: &mut Cpu, bus: &mut Bus) {
     super::set_boot_latch(bus);
 }
 
+/// The affine services take a full 32-bit item count. With a garbage count the real BIOS would
+/// loop for hours with IRQs masked (the game is stuck either way), but our HLE runs the whole
+/// service inside one `step()`, which would freeze the frontend instead of the emulated game
+/// (found by the G13 robustness fuzz: 373 s in one step). A real game uses a few hundred items
+/// at most (128 OAM groups, or one BG per scanline), so the work is capped far above that.
+const HLE_AFFINE_MAX_ITEMS: u32 = 0x1_0000;
+
+fn affine_count(bus: &mut Bus, count: u32) -> u32 {
+    if count > HLE_AFFINE_MAX_ITEMS {
+        bus.warn_once(
+            "swi-affine-count",
+            format!(
+                "BIOS affine set with {count} items: only the first {HLE_AFFINE_MAX_ITEMS} done \
+                 (hardware would stall for a very long time)"
+            ),
+        );
+    }
+    count.min(HLE_AFFINE_MAX_ITEMS)
+}
+
 /// SWI 0Eh BgAffineSet: per item, read the 20-byte source (s32 cx, s32 cy, s16 dx, s16 dy,
 /// s16 sx, s16 sy, u16 angle, 2 bytes padding) and write PA, PB, PC, PD, X, Y (16 bytes).
 /// The 20-byte source stride (4-byte alignment of the structure) is unverified.
 fn bg_affine_set(bus: &mut Bus, mut src: u32, mut dst: u32, count: u32) {
-    for _ in 0..count {
+    for _ in 0..affine_count(bus, count) {
         let cx = bus.read32(src, Access::N) as i32;
-        let cy = bus.read32(src + 4, Access::S) as i32;
-        let dx = bus.read16(src + 8, Access::S) as i16;
-        let dy = bus.read16(src + 10, Access::S) as i16;
-        let sx = bus.read16(src + 12, Access::S) as i16;
-        let sy = bus.read16(src + 14, Access::S) as i16;
-        let angle = bus.read16(src + 16, Access::S) as u16;
+        let cy = bus.read32(src.wrapping_add(4), Access::S) as i32;
+        let dx = bus.read16(src.wrapping_add(8), Access::S) as i16;
+        let dy = bus.read16(src.wrapping_add(10), Access::S) as i16;
+        let sx = bus.read16(src.wrapping_add(12), Access::S) as i16;
+        let sy = bus.read16(src.wrapping_add(14), Access::S) as i16;
+        let angle = bus.read16(src.wrapping_add(16), Access::S) as u16;
         let m = math::affine_matrix(sx, sy, angle);
         let (x, y) = math::affine_start(m, cx, cy, dx, dy);
         for (i, v) in m.iter().enumerate() {
-            bus.write16(dst + i as u32 * 2, *v as u16, Access::S);
+            bus.write16(dst.wrapping_add(i as u32 * 2), *v as u16, Access::S);
         }
-        bus.write32(dst + 8, x as u32, Access::S);
-        bus.write32(dst + 12, y as u32, Access::S);
+        bus.write32(dst.wrapping_add(8), x as u32, Access::S);
+        bus.write32(dst.wrapping_add(12), y as u32, Access::S);
         bus.idle(HLE_AFFINE_CYCLES_PER_ITEM);
         src = src.wrapping_add(20);
         dst = dst.wrapping_add(16);
@@ -225,10 +245,10 @@ fn bg_affine_set(bus: &mut Bus, mut src: u32, mut dst: u32, count: u32) {
 /// structure padded to 4-byte alignment: unverified) and write PA, PB, PC, PD every `stride`
 /// bytes (2 = packed, 8 = into OAM, GBATEK).
 fn obj_affine_set(bus: &mut Bus, mut src: u32, mut dst: u32, count: u32, stride: u32) {
-    for _ in 0..count {
+    for _ in 0..affine_count(bus, count) {
         let sx = bus.read16(src, Access::N) as i16;
-        let sy = bus.read16(src + 2, Access::S) as i16;
-        let angle = bus.read16(src + 4, Access::S) as u16;
+        let sy = bus.read16(src.wrapping_add(2), Access::S) as i16;
+        let angle = bus.read16(src.wrapping_add(4), Access::S) as u16;
         for v in math::affine_matrix(sx, sy, angle) {
             bus.write16(dst, v as u16, Access::N);
             dst = dst.wrapping_add(stride);
@@ -349,6 +369,37 @@ mod tests {
         assert_eq!(bus.peek16(0x0700_000E), 0);
         assert_eq!(bus.peek16(0x0700_0016), 0);
         assert_eq!(bus.peek16(0x0700_001E), 0x100);
+    }
+
+    /// Regression (G13 robustness fuzz): addresses at the top of the 32-bit space used to
+    /// overflow `src + 16` / `dst + 12` and panic. The bus wraps, so the BIOS calls must too.
+    #[test]
+    fn affine_sets_wrap_at_the_top_of_the_address_space() {
+        let (mut cpu, mut bus) = rig();
+        for (number, count) in [(BG_AFFINE_SET, 3), (OBJ_AFFINE_SET, 3)] {
+            cpu.regs.r[0] = 0xFFFF_FFF0;
+            cpu.regs.r[1] = 0xFFFF_FFF8;
+            cpu.regs.r[2] = count;
+            cpu.regs.r[3] = 8;
+            call(&mut cpu, &mut bus, number);
+            returns_normally(&cpu);
+        }
+    }
+
+    /// Regression (G13 robustness fuzz): a garbage count of ~4 billion took minutes inside one
+    /// step. The work is capped and the cap is reported once.
+    #[test]
+    fn affine_sets_with_a_garbage_count_are_capped_and_warned() {
+        let (mut cpu, mut bus) = rig();
+        for number in [BG_AFFINE_SET, OBJ_AFFINE_SET] {
+            cpu.regs.r[0] = EW;
+            cpu.regs.r[1] = EW + 0x1000;
+            cpu.regs.r[2] = u32::MAX;
+            cpu.regs.r[3] = 2;
+            call(&mut cpu, &mut bus, number);
+            returns_normally(&cpu);
+        }
+        assert_eq!(bus.take_warnings().len(), 1);
     }
 
     #[test]

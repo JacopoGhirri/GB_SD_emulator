@@ -3,11 +3,41 @@
 #
 # Run it in WSL Ubuntu / Linux x86_64 (needs libsdl2-dev; nothing is built on the Deck).
 # The binary links against this machine's glibc and the system SDL2; the Deck already
-# runs a binary built this way (docs/STEAMDECK.md). No ROM, save or BIOS is ever included.
+# runs a binary built this way (docs/STEAMDECK.md). The one binary, still named gb-sdl,
+# plays Game Boy, Game Boy Color and Game Boy Advance games. No ROM, save or BIOS is ever
+# included.
 #
 # usage: scripts/package_deck.sh [output-dir]      (default: release/gb-sdl-deck)
+#        scripts/package_deck.sh --self-test       (prove the safety check refuses a planted
+#                                                   .gba/.sav/BIOS file; builds nothing)
 set -euo pipefail
 cd "$(dirname "$0")/.."
+
+# Safety net for CLAUDE.md section 10: list anything that looks like a game, a save, a save
+# state or a BIOS dump. Prints the offending files; empty output means the folder is clean.
+forbidden_files() {
+    find "$1" -type f \( -iname '*.gb' -o -iname '*.gbc' -o -iname '*.gba' -o -iname '*.sav' \
+        -o -iname '*.state*' -o -iname '*.bin' -o -iname '*.rtc' -o -iname '*bios*' \)
+}
+
+if [ "${1:-}" = "--self-test" ]; then
+    tmp=$(mktemp -d)
+    trap 'rm -rf "$tmp"' EXIT
+    mkdir -p "$tmp/games"
+    touch "$tmp/gb-sdl" "$tmp/run.sh" "$tmp/config.ini" "$tmp/README.txt" "$tmp/LICENSE"
+    [ -z "$(forbidden_files "$tmp")" ] || { echo "self-test FAILED: clean package refused" >&2; exit 1; }
+    for planted in games/game.gba games/Game.GBC saves/game.sav saves/game.state1 \
+            gba_bios.bin BIOS.ROM saves/game.rtc; do
+        mkdir -p "$tmp/$(dirname "$planted")"
+        touch "$tmp/$planted"
+        found=$(forbidden_files "$tmp")
+        [ -n "$found" ] || { echo "self-test FAILED: planted $planted was not refused" >&2; exit 1; }
+        echo "refused as expected: $planted"
+        rm -f "$tmp/$planted"
+    done
+    echo "self-test passed: a clean package is accepted, every planted file is refused"
+    exit 0
+fi
 
 OUT="${1:-release/gb-sdl-deck}"
 TARGET_DIR="${CARGO_TARGET_DIR:-target}"
@@ -27,10 +57,10 @@ mkdir -p "$OUT/games"   # empty on purpose: this is where the ROMs go
 cp LICENSE "$OUT/LICENSE"
 chmod +x "$OUT/gb-sdl" "$OUT/run.sh"
 
-# Safety net for CLAUDE.md section 10: refuse to ship anything that looks like a game or a save.
-if find "$OUT" -type f \( -iname '*.gb' -o -iname '*.gbc' -o -iname '*.gba' -o -iname '*.sav' \
-        -o -iname '*.state*' -o -iname '*.bin' \) | grep -q .; then
-    echo "error: the package contains a ROM, save or BIOS-looking file" >&2
+found=$(forbidden_files "$OUT")
+if [ -n "$found" ]; then
+    echo "error: the package contains a ROM, save, state or BIOS-looking file:" >&2
+    echo "$found" >&2
     exit 1
 fi
 

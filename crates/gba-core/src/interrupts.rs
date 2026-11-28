@@ -9,8 +9,11 @@
 
 use crate::state::{StateError, StateReader, StateWriter};
 
-/// The 14 interrupt sources, numbered as their IE/IF bits.
+/// The 14 interrupt sources, numbered as their IE/IF bits. `Serial` (link port) and `GamePak`
+/// (cartridge removed) are never raised: the link cable is a non-goal and a cartridge cannot be
+/// pulled. They stay so that the enum documents the whole IE/IF layout.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[allow(dead_code)]
 pub enum Irq {
     VBlank = 0,
     HBlank = 1,
@@ -51,7 +54,8 @@ pub const IME_MASK: u16 = 0x0001;
 
 /// Cycles between `IE & IF & IME` becoming true and the CPU being allowed to take the IRQ at an
 /// instruction boundary. GBATEK gives no figure; 0 is our choice (unverified). The mGBA timing
-/// suite probes it; phase G12 decides whether a non-zero value is needed. Keep it in this one place.
+/// suite probes it (not built, no toolchain); G12 left it at 0 after triage (docs/ACCURACY.md,
+/// alyosha `irq/`). Keep it in this one place.
 pub const IRQ_LATENCY_CYCLES: u64 = 0;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]

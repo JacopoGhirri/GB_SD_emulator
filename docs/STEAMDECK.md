@@ -10,8 +10,9 @@ Nothing is built on the Deck, so SteamOS needs no changes (no unlocking the root
 1. In WSL Ubuntu (needs `libsdl2-dev`): `scripts/package_deck.sh`
    (set `CARGO_TARGET_DIR=~/gb-target` as usual). It builds the release binary and produces
    `release/gb-sdl-deck/` and `release/gb-sdl-deck.tar.gz` containing: `gb-sdl`, `run.sh`, `config.ini`
-   (every setting commented out, showing the default), `README.txt`, `LICENSE`. It refuses to package
-   anything that looks like a ROM or a save, and prints the shared libraries the binary needs.
+   (every setting commented out, showing the default), `README.txt`, `LICENSE` and an empty `games/`. It refuses to package
+   anything that looks like a ROM, a save, a save state, a clock file or a BIOS dump (`scripts/package_deck.sh
+   --self-test` proves that check on planted files), and prints the shared libraries the binary needs.
 2. Copy the `.tar.gz` to the Deck and unpack it (`tar xzf gb-sdl-deck.tar.gz`). SteamOS already ships
    `libSDL2` at runtime. Copying only the `gb-sdl` binary (the way it was first done) still works too.
 
@@ -22,7 +23,7 @@ Nothing is built on the Deck, so SteamOS needs no changes (no unlocking the root
     run.sh            wrapper script, see section 4 (chmod +x run.sh)
     config.ini        optional settings (section 10); found automatically beside the binary
     games/            your own dumped ROMs (.gb / .gbc / .gba), sub-folders allowed
-    saves/            created on first save: <game>.sav and <game>.state1..9
+    saves/            created on first save: <game>.sav, <game>.state1..9 (GBA clock: <game>.rtc)
     screenshots/      created on first F12
 ```
 `saves/` and `screenshots/` do not exist until something is written to them, and a normal session
@@ -201,3 +202,20 @@ Game Boy ones. Updating an existing Deck folder: copy the new `gb-sdl`, `run.sh`
   `./gb-sdl 2>&1 | tee session.txt` from Konsole in Desktop Mode and send `session.txt`.
 - Owner GBA ROM 2 and its sister releases have a clock on the cartridge, emulated since phase G10: it follows the
   Deck's clock, and the difference to what the game set it to is kept in `saves/<game>.gba.rtc`.
+- If a GBA game does not start at all, the reason is in `last_error.txt` in the program folder (section 7),
+  for example a damaged ROM file or an unreadable `bios =` file.
+
+## 14. Checking a new package on the Deck (phase G13)  [unconfirmed until the owner reports]
+After unpacking the newest `release/gb-sdl-deck.tar.gz` over the old folder (keep `config.ini` and `saves/`),
+in Game Mode:
+1. The list shows the `.gb`, `.gbc` and `.gba` games.
+2. A Game Boy game still plays exactly as before.
+3. A GBA game plays with the right controls, including L1 / R1 as L / R.
+4. Sound plays without crackle.
+5. An in-game save survives quitting and relaunching.
+6. Quick save, next slot and quick load (bound to back grips through Steam Input, section 10) work.
+7. Steam button, Exit game, and Start+Select back to the list both work.
+8. Performance: open the Quick Access menu (`...` button), Performance, and set the overlay level to show
+   CPU use and frame rate. A GBA game should hold about 60 fps; on a desktop PC `gb-sdl` used about 36 % of
+   one core for owner GBA ROM 1 (phase G12), so the Deck should have headroom. Note the CPU percentage and any
+   stutter you see.

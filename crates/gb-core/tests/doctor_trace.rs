@@ -27,11 +27,17 @@ const INDIVIDUAL: [&str; 11] = [
     "11-op a,(hl).gb",
 ];
 
+/// The logs are 1.8 GB. `GB_DOCTOR_LOGS` may name another copy of the `cpu_instrs` log folder:
+/// `scripts/run_all_tests.sh` sets it to a copy on the Linux file system when the checkout lives
+/// on the Windows drive under WSL, where reading them took 85-158 s per run (phase G13).
 fn log_path(n: usize) -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join(common::ROM_ROOT)
-        .join("../gameboy-doctor/cpu_instrs")
-        .join(format!("{n}.log"))
+    let dir = match std::env::var_os("GB_DOCTOR_LOGS") {
+        Some(dir) => PathBuf::from(dir),
+        None => PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join(common::ROM_ROOT)
+            .join("../gameboy-doctor/cpu_instrs"),
+    };
+    dir.join(format!("{n}.log"))
 }
 
 /// Returns the number of matching lines, or skips (None).

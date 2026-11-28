@@ -52,7 +52,7 @@ const CONTROL_INCREMENT_RELOAD: u16 = 3;
 /// Internal cycles of a transfer (GBATEK "Transfer Rate/Timing"): 2I normally, 4I when both
 /// source and destination are in the GamePak. We charge them once, before the first unit, which
 /// also stands for the "wait 2 clock cycles after enable" start-up delay (placement unverified;
-/// phase G12 checks it against timing ROMs).
+/// G12 left it: no ROM we run isolates it, triaged in docs/ACCURACY.md).
 pub const DMA_INTERNAL_CYCLES: u32 = 2;
 pub const DMA_GAMEPAK_INTERNAL_CYCLES: u32 = 4;
 

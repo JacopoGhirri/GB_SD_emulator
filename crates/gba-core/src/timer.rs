@@ -18,7 +18,8 @@
 //! - The reload is copied into the counter when the start bit goes 0 -> 1 and on overflow. A
 //!   32-bit write of reload + start uses the new reload (the bus writes the low half first).
 //!
-//! # Unverified choices (GBATEK is silent; phase G12 decides with a timing ROM)
+//! # Unverified choices (GBATEK is silent; G12 tried start delays 0-3 against the alyosha-tas
+//! timer ROMs and found no evidence for any, docs/log/gba-12.md)
 //! - [`TIMER_START_DELAY`] = 0: the timer starts counting at the cycle of the write.
 //! - The prescaler phase is relative to the start (or to the last control change that alters
 //!   the timing), not to a free-running system divider.

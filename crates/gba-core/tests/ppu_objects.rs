@@ -6,7 +6,7 @@ mod common;
 
 use common::asm::Asm;
 use common::scene::*;
-use gba_core::ppu::render::rgb;
+use gba_core::rgb;
 
 // Attribute bits used below (GBATEK "LCD OBJ - OAM Attributes").
 const AFFINE: u16 = 1 << 8;

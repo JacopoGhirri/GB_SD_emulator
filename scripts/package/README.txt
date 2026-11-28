@@ -35,16 +35,19 @@ Controls in a game (defaults; change them in config.ini)
             S = slow motion (hold),
             P = pause, F10 = reset, F5 = quick save, F8 = quick load, F6 = next save slot (1-9),
             F9 = next DMG colour scheme, F12 = screenshot, F11 = fullscreen,
-            1-4 = mute a sound channel, + / - = volume.
+            1-4 = mute a sound channel (1-6 on Game Boy Advance: 5 and 6 are the
+            sample channels FIFO A and B), + / - = volume.
   Back buttons / combos: map them in Steam Input to the keyboard keys above
   (for example L4 = F5, R4 = F8, L5 = P, R5 = Esc). See docs/STEAMDECK.md in the source tree.
 
 Files it writes (created only when first needed)
-  saves/         <game>.sav battery saves, <game>.state1..9 quick-save slots
+  saves/         <game>.sav battery saves, <game>.state1..9 quick-save slots,
+                 <game>.rtc the cartridge clock of Game Boy Advance games that have one
+                 (<game> is the ROM file name, e.g. saves/owner_gba_2.gba.sav)
   screenshots/   <game>-shot-NNN.png
   last_error.txt only after a failed start or crash; delete it freely
 
-Game Boy Advance games have no sound and no save states yet (battery saves work).
+Game Boy Advance games have sound, battery saves, save states and the cartridge clock.
 No BIOS file is needed; config.ini can point `bios =` at your own dump if you have one.
 
 Back up the saves/ folder to keep your progress.

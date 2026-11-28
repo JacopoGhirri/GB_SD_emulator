@@ -5,23 +5,24 @@
 //! the four DMA channels and the high-level BIOS (SWI services in Rust, phase G4), the
 //! cartridge backup chips: SRAM, Flash and EEPROM (phase G5), and the PPU's display timing and
 //! background renderer, modes 0-5 (phase G6), sprites and effects (G7), sound (G9), the
-//! cartridge GPIO port with its real-time clock (G10) and whole-machine save states (G11); every
-//! `STAND-IN(phase N)` is replaced by the phase named in its tag.
+//! cartridge GPIO port with its real-time clock (G10), whole-machine save states (G11) and the
+//! Game Pak prefetch buffer (G12). The components are private modules; this file is the API.
+//! docs/ARCHITECTURE.md section 10 explains the design.
 
 mod apu;
 mod bios;
-pub mod bus;
+mod bus;
 pub mod cartridge;
-pub mod cpu;
-pub mod dma;
+mod cpu;
+mod dma;
 pub mod input_script;
-pub mod interrupts;
-pub mod io;
-pub mod keypad;
-pub mod ppu;
+mod interrupts;
+mod io;
+mod keypad;
+mod ppu;
 mod prefetch;
 pub mod state;
-pub mod timer;
+mod timer;
 
 pub use bus::{CYCLES_PER_FRAME, CYCLES_PER_LINE};
 pub use cartridge::rtc::DEFAULT_RTC_BASE;
@@ -29,6 +30,7 @@ pub use cartridge::{BackupType, Cartridge, CartridgeError, Header, SaveError};
 pub use io::IoReg;
 pub use ppu::debug::{DebugImage, DEBUG_TRANSPARENT};
 pub use ppu::obj::{ObjAttrs, ObjMode};
+pub use ppu::render::rgb;
 pub use state::StateError;
 
 use bus::{Bus, Power};
@@ -513,6 +515,9 @@ impl Gba {
 mod tests {
     use super::*;
 
+    /// VCOUNT: the current LCD line (GBATEK "LCD I/O Display Status").
+    const VCOUNT: u32 = 0x0400_0000 + io::VCOUNT.addr;
+
     /// `b<cond>` from instruction index `from` to index `to` (word offsets, PC = from + 2).
     fn branch(cond: u32, from: i32, to: i32) -> u32 {
         cond << 28 | 0x0A00_0000 | ((to - from - 2) as u32 & 0x00FF_FFFF)
@@ -683,11 +688,11 @@ mod tests {
         for _ in 0..100 {
             gba.step();
         }
-        assert!(gba.bus.ppu.line() < 160);
+        assert!(gba.peek8(VCOUNT) < 160);
         assert!(gba.halted(), "waiting for VBlank");
         assert!(!gba.cpu_snapshot().in_idle_loop());
         let s = run_to_idle(&mut gba);
-        assert_eq!(gba.bus.ppu.line(), 160, "woken at the start of VBlank");
+        assert_eq!(gba.peek8(VCOUNT), 160, "woken at the start of VBlank");
         assert_eq!(s.regs[11], 1, "the handler ran once");
         assert_eq!((s.regs[0], s.regs[1]), (1, 1), "r0 = r1 = 1 (GBATEK)");
         assert_eq!(gba.peek32(0x0300_7FF8) & 1, 0, "flag consumed");

@@ -355,6 +355,6 @@ mod tests {
         assert!(text.contains("04000000 DISPCNT"));
         assert!(text.contains("04000020 BG2PA        W   0100"), "{text}");
         assert!(text.contains("04000130 KEYINPUT     R   03FF"));
-        assert_eq!(text.lines().count(), gba_core::io::IO_REGISTERS.len());
+        assert_eq!(text.lines().count(), blank_gba().debug_io().len());
     }
 }

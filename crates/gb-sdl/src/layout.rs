@@ -6,8 +6,8 @@
 //!   few sub-folders, so it stays tidy.
 //!
 //! ```text
-//! <root>/games/        your ROMs (.gb / .gbc), the only thing the game list scans
-//! <root>/saves/        <rom file name>.sav and <rom file name>.state1 .. 9
+//! <root>/games/        your ROMs (.gb / .gbc / .gba), the only thing the game list scans
+//! <root>/saves/        <rom file name>.sav, .state1 .. 9 and (GBA clock) .rtc
 //! <root>/screenshots/  <rom file name>-shot-001.png ...
 //! ```
 //! Sub-folders are created only when the first file is written into them.

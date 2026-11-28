@@ -6,7 +6,7 @@ mod common;
 
 use common::asm::Asm;
 use common::scene::*;
-use gba_core::ppu::render::rgb;
+use gba_core::rgb;
 use gba_core::Gba;
 
 const BG1HOFS: u32 = 0x0400_0014;

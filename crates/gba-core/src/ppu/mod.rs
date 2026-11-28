@@ -29,7 +29,7 @@
 //! # Video memory
 //! Palette RAM, VRAM and OAM live here because the renderer reads them; the bus still decides
 //! mirrors and the byte-write rules (`bus.rs`). CPU stalls from simultaneous PPU access are not
-//! modelled (phase G12).
+//! modelled (accepted after the G12 triage, docs/ACCURACY.md).
 
 pub mod compose;
 pub mod debug;
@@ -325,10 +325,6 @@ impl Ppu {
     /// The last complete frame, 240x160 0x00RRGGBB.
     pub fn framebuffer(&self) -> &[u32] {
         &self.front
-    }
-
-    pub fn line(&self) -> u16 {
-        self.line
     }
 
     // ---- Save state ----

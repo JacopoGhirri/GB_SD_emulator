@@ -2,7 +2,8 @@
 //!
 //! CLAUDE.md 4.2: every CPU access returns its cost and advances the whole system through
 //! [`Bus::tick`]. Order decision (phase G2, no timing ROM yet): perform the access, then tick.
-//! Revisit with an experiment matrix if a timing ROM disagrees (phase G12).
+//! G12 kept it: no timing ROM in the alyosha-tas sweep points at the order (triage in
+//! docs/ACCURACY.md). Revisit with an experiment matrix if a timing ROM ever does.
 //!
 //! Who decides sequential vs non-sequential: the ARM7TDMI drives its own SEQ signal, so the CPU
 //! passes the [`Access`] kind; [`Bus::access_cost`] turns (region, width, kind) into cycles.
@@ -88,17 +89,6 @@ pub enum Region {
     Unmapped,
 }
 
-impl Region {
-    /// Data bus width in bits (GBATEK "Address Bus Width and CPU Read/Write Access Widths").
-    pub fn bus_bits(self) -> u32 {
-        match self {
-            Region::Ewram | Region::Palette | Region::Vram | Region::Rom(_) => 16,
-            Region::Sram => 8,
-            _ => 32,
-        }
-    }
-}
-
 // Region numbers: bits 24-27 of the address (GBATEK "GBA Memory Map").
 const REGION_BIOS: u32 = 0x0;
 const REGION_EWRAM: u32 = 0x2;
@@ -146,8 +136,6 @@ const VRAM_BG_END_BITMAP: usize = 0x1_4000;
 
 // I/O register offsets (from 0x04000000) the bus itself interprets.
 pub const REG_DISPCNT: u32 = io::DISPCNT.addr;
-pub const REG_DISPSTAT: u32 = io::DISPSTAT.addr;
-pub const REG_VCOUNT: u32 = io::VCOUNT.addr;
 pub const REG_TM0CNT_L: u32 = io::TM0CNT_L.addr;
 /// Each timer has a 4-byte block: CNT_L then CNT_H.
 const TIMER_STRIDE: u32 = 4;
@@ -1325,6 +1313,8 @@ mod tests {
     use crate::ppu::{DISPSTAT_HBLANK, DISPSTAT_VBLANK};
 
     const IO: u32 = 0x0400_0000;
+    const REG_DISPSTAT: u32 = io::DISPSTAT.addr;
+    const REG_VCOUNT: u32 = io::VCOUNT.addr;
 
     fn bus() -> Bus {
         Bus::new(
@@ -1348,8 +1338,6 @@ mod tests {
         assert_eq!(decode(0x0DFF_FFFE), (Region::Rom(2), 0x1FF_FFFE));
         assert_eq!(decode(0x0F01_0001), (Region::Sram, 1));
         assert_eq!(decode(0x1000_0000).0, Region::Unmapped);
-        assert_eq!(Region::Ewram.bus_bits(), 16);
-        assert_eq!(Region::Iwram.bus_bits(), 32);
     }
 
     #[test]

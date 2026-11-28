@@ -5,7 +5,7 @@ mod common;
 
 use common::asm::Asm;
 use common::scene::*;
-use gba_core::ppu::render::rgb;
+use gba_core::rgb;
 
 /// BGR555 from 5-bit channels.
 const fn bgr(r: u16, g: u16, b: u16) -> u16 {
