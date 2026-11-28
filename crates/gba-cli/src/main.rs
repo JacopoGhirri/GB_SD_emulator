@@ -3,7 +3,8 @@
 //!
 //! Phase G2: `--frames`, `--max-instructions`, `--trace` and `--expect-reg` work; phase G5 adds
 //! `--save` (load the battery backup before the run, write it atomically after); phase G6 adds
-//! screenshots, `--compare`, frame hashes and the debug dumps (`dump.rs`). Every option that needs
+//! screenshots, `--compare`, frame hashes and the debug dumps (`dump.rs`); phase G8 adds `--input`
+//! (replay an input script recorded with `gb-sdl --record`). Every option that needs
 //! a later phase exits with code 2 and a message naming that phase. The CLI never prints made-up
 //! results.
 
@@ -18,6 +19,7 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use clap::{Args, Parser, Subcommand};
+use gba_core::input_script::InputScript;
 use gba_core::{BackupType, Bios, Cartridge, Gba, GbaConfig};
 
 /// Exit codes. Distinct values make failures easy to tell apart in scripts and CI.
@@ -152,10 +154,7 @@ fn parse_bpp(text: &str) -> Result<u8, String> {
 /// The first requested option that needs emulation, with the phase that will provide it.
 /// Pure so it can be unit-tested; `None` means the request is just "print the header".
 fn first_unsupported(args: &RunArgs) -> Option<(&'static str, &'static str)> {
-    let checks: [(bool, &str, &str); 2] = [
-        (args.input.is_some(), "--input", "G8"),
-        (args.wav.is_some(), "--wav", "G9"),
-    ];
+    let checks: [(bool, &str, &str); 1] = [(args.wav.is_some(), "--wav", "G9")];
     checks
         .into_iter()
         .find(|(requested, _, _)| *requested)
@@ -203,7 +202,12 @@ fn parse_reg_check(text: &str) -> Result<RegCheck, String> {
 }
 
 /// Run the machine with the requested limits; returns the exit code.
-fn emulate(gba: &mut Gba, args: &RunArgs, check: Option<&RegCheck>) -> Result<u8, String> {
+fn emulate(
+    gba: &mut Gba,
+    args: &RunArgs,
+    check: Option<&RegCheck>,
+    script: Option<&InputScript>,
+) -> Result<u8, String> {
     let frame_limit = args.frames;
     let instruction_limit = args.max_instructions;
     let mut trace = match &args.trace {
@@ -218,12 +222,20 @@ fn emulate(gba: &mut Gba, args: &RunArgs, check: Option<&RegCheck>) -> Result<u8
     let mut idle = false;
     let start_frames = gba.frames();
     let mut frames_seen = 0u64;
+    // The frame whose buttons are currently set (scripts set buttons before a frame runs).
+    let mut keys_for: Option<u64> = None;
     loop {
         // Per-frame outputs, once for each frame that has just completed.
         let done = gba.frames() - start_frames;
         while frames_seen < done {
             frames_seen += 1;
             frame_outputs(gba, args, frames_seen)?;
+        }
+        if let Some(script) = script {
+            if keys_for != Some(done) {
+                gba.set_keys(script.keys_at(done));
+                keys_for = Some(done);
+            }
         }
         if frame_limit.is_some_and(|f| done >= f)
             || instruction_limit.is_some_and(|n| instructions >= n)
@@ -365,6 +377,7 @@ fn run(args: RunArgs) -> ExitCode {
         return ExitCode::from(EXIT_FAILED);
     }
     let wants_run = args.trace.is_some()
+        || args.input.is_some()
         || check.is_some()
         || args.screenshot.is_some()
         || args.compare.is_some()
@@ -372,11 +385,24 @@ fn run(args: RunArgs) -> ExitCode {
         || !args.screenshot_at.is_empty();
     if wants_run && args.frames.is_none() && args.max_instructions.is_none() {
         eprintln!(
-            "--trace, --expect-reg, screenshots, --compare and hashes need a limit: \
+            "--trace, --input, --expect-reg, screenshots, --compare and hashes need a limit: \
              --frames N or --max-instructions N"
         );
         return ExitCode::from(EXIT_FAILED);
     }
+    let script = match &args.input {
+        Some(path) => match std::fs::read_to_string(path)
+            .map_err(|e| e.to_string())
+            .and_then(|text| InputScript::parse(&text))
+        {
+            Ok(s) => Some(s),
+            Err(e) => {
+                eprintln!("{}: {e}", path.display());
+                return ExitCode::from(EXIT_FAILED);
+            }
+        },
+        None => None,
+    };
     let bytes = match std::fs::read(&args.rom) {
         Ok(b) => b,
         Err(e) => {
@@ -429,7 +455,7 @@ fn run(args: RunArgs) -> ExitCode {
     }
     let mut code = EXIT_OK;
     if args.frames.is_some() || args.max_instructions.is_some() {
-        match emulate(&mut gba, &args, check.as_ref()) {
+        match emulate(&mut gba, &args, check.as_ref(), script.as_ref()) {
             Ok(c) => code = c,
             Err(e) => {
                 eprintln!("{e}");
@@ -598,10 +624,7 @@ mod tests {
 
     #[test]
     fn every_emulation_option_is_reported_with_its_phase() {
-        let cases: [(&[&str], &str, &str); 2] = [
-            (&["--input", "i.txt"], "--input", "G8"),
-            (&["--wav", "o.wav"], "--wav", "G9"),
-        ];
+        let cases: [(&[&str], &str, &str); 1] = [(&["--wav", "o.wav"], "--wav", "G9")];
         for (extra, option, phase) in cases {
             assert_eq!(first_unsupported(&args(extra)), Some((option, phase)));
         }
