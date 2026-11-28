@@ -126,6 +126,10 @@ mod tests {
             l.state_path(rom, 3),
             PathBuf::from("roms/testrom.gb.state3")
         );
+        assert_eq!(
+            l.state_path(Path::new("roms/owner_gba_1.gba"), 9),
+            PathBuf::from("roms/owner_gba_1.gba.state9")
+        );
         assert!(l.games_dir().is_none());
     }
 

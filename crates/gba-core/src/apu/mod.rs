@@ -364,6 +364,16 @@ impl Apu {
         self.next_fs
     }
 
+    /// True if the event times are ones `run_until` could have left at cycle `now`: the next
+    /// frame-sequencer step is within one step, and the lazily caught-up mixer is no further
+    /// behind than the last step (the bus runs the APU at every step) nor ahead of `now`.
+    pub fn schedule_ok(&self, now: u64) -> bool {
+        let fs_ok = self.next_fs > now && self.next_fs <= now + FRAME_SEQUENCER_CYCLES;
+        let mix_ok = self.next_mix + FRAME_SEQUENCER_CYCLES > self.next_fs
+            && self.next_mix <= now + MIX_TICK_CYCLES;
+        fs_ok && mix_ok
+    }
+
     /// Process every frame-sequencer step and mix tick up to and including cycle `now`.
     pub fn run_until(&mut self, now: u64) {
         loop {

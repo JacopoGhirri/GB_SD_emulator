@@ -32,6 +32,11 @@ impl Keypad {
         !self.held & KEY_MASK
     }
 
+    /// Buttons held, bit set = pressed.
+    pub fn held(&self) -> u16 {
+        self.held
+    }
+
     pub fn keycnt(&self) -> u16 {
         self.keycnt
     }

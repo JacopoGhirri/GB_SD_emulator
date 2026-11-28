@@ -256,9 +256,6 @@ pub struct GbaConsole {
     gba: Gba,
 }
 
-/// Save states for the GBA arrive in phase G11; until then both directions say so.
-const GBA_STATES_LATER: &str = "save states for GBA games are not available yet";
-
 impl GbaConsole {
     pub fn new(cart: gba_core::Cartridge, bios: Bios) -> GbaConsole {
         GbaConsole {
@@ -344,11 +341,10 @@ impl Console for GbaConsole {
         Some(self.gba.rtc_offset())
     }
     fn save_state(&self) -> Result<Vec<u8>, String> {
-        // STAND-IN(phase 11): GBA save states.
-        Err(GBA_STATES_LATER.into())
+        Ok(self.gba.save_state())
     }
-    fn load_state(&mut self, _bytes: &[u8]) -> Result<(), String> {
-        Err(GBA_STATES_LATER.into())
+    fn load_state(&mut self, bytes: &[u8]) -> Result<(), String> {
+        self.gba.load_state(bytes).map_err(|e| e.to_string())
     }
     fn dmg_palette_applies(&self) -> bool {
         false
@@ -513,7 +509,17 @@ mod tests {
             c.run_frame();
             assert_eq!(c.framebuffer().len(), 240 * 160);
             assert_eq!(c.script_buttons(Pad(Pad::A | Pad::L)), "A+L");
-            assert!(c.save_state().is_err() && c.load_state(b"x").is_err());
+            // Save states (phase G11): a round trip, junk refused, the machine kept.
+            let state = c.save_state().expect("GBA states save");
+            c.run_frame();
+            assert!(c.load_state(&state).is_ok());
+            assert!(c.save_state().unwrap() == state, "loaded exactly");
+            let err = c.load_state(b"x").unwrap_err();
+            assert!(err.contains("truncated"), "{err}");
+            assert!(
+                c.save_state().unwrap() == state,
+                "failed load changed nothing"
+            );
         }
         let err = open_console(Path::new("x.gba"), vec![0; 16], None)
             .err()

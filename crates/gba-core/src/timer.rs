@@ -129,6 +129,19 @@ impl Timers {
         }
     }
 
+    /// True if the timers are in a state `run_until(now)` could have left: every running timer
+    /// started at or before `now` and its next overflow is still to come. A loaded state that
+    /// breaks this would make the catch-up loop crawl through billions of overflows.
+    pub fn schedule_ok(&self, now: u64) -> bool {
+        (0..TIMER_COUNT).all(|i| {
+            let t = &self.timers[i];
+            match t.overflow_cycle(i) {
+                Some(at) => t.base <= now + TIMER_START_DELAY && at > now,
+                None => true,
+            }
+        })
+    }
+
     /// Cycle of the earliest pending overflow, `u64::MAX` if none.
     pub fn next_event(&self) -> u64 {
         (0..TIMER_COUNT)

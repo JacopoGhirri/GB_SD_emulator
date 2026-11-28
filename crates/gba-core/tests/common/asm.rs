@@ -80,6 +80,11 @@ impl RomBuilder {
     }
 }
 
+/// ARM condition codes (bits 28-31).
+pub const COND_EQ: u32 = 0x0;
+pub const COND_NE: u32 = 0x1;
+pub const COND_AL: u32 = 0xE;
+
 /// Where [`RomBuilder`] puts the first ARM word.
 pub const CODE_START: u32 = 0x0800_00C0;
 
@@ -204,6 +209,116 @@ impl Asm {
     pub fn beq(&mut self, to: usize) -> &mut Self {
         let from = self.code.len() as i32;
         self.raw(0x0A00_0000 | ((to as i32 - from - 2) as u32 & 0x00FF_FFFF))
+    }
+
+    // ---- Loops, used by the save-state stress programs (phase G11). ----
+
+    /// ROM address of instruction index `index`.
+    pub fn addr_of(index: usize) -> u32 {
+        CODE_START + 4 * index as u32
+    }
+
+    fn branch_word(cond: u32, from: usize, to: usize) -> u32 {
+        cond << 28 | 0x0A00_0000 | ((to as i32 - from as i32 - 2) as u32 & 0x00FF_FFFF)
+    }
+
+    /// `b` to instruction index `to`.
+    pub fn b(&mut self, to: usize) -> &mut Self {
+        let w = Self::branch_word(COND_AL, self.here(), to);
+        self.raw(w)
+    }
+
+    /// `bne` to instruction index `to`.
+    pub fn bne(&mut self, to: usize) -> &mut Self {
+        let w = Self::branch_word(COND_NE, self.here(), to);
+        self.raw(w)
+    }
+
+    /// A branch with condition `cond` whose target is set later with [`Self::patch_here`];
+    /// returns its index.
+    pub fn branch_forward(&mut self, cond: u32) -> usize {
+        let at = self.here();
+        self.raw(cond << 28 | 0x0A00_0000);
+        at
+    }
+
+    /// Point the forward branch at `at` to the next instruction.
+    pub fn patch_here(&mut self, at: usize) {
+        let cond = self.code[at] >> 28;
+        self.code[at] = Self::branch_word(cond, at, self.here());
+    }
+
+    /// Give the last instruction condition `cond` (e.g. [`COND_NE`]).
+    pub fn cond_last(&mut self, cond: u32) -> &mut Self {
+        if let Some(w) = self.code.last_mut() {
+            *w = (*w & 0x0FFF_FFFF) | cond << 28;
+        }
+        self
+    }
+
+    /// `add rd, rn, #imm8`.
+    pub fn add(&mut self, rd: u32, rn: u32, imm8: u32) -> &mut Self {
+        self.raw(0xE280_0000 | rn << 16 | rd << 12 | (imm8 & 0xFF))
+    }
+
+    /// `subs rd, rn, #imm8`.
+    pub fn subs(&mut self, rd: u32, rn: u32, imm8: u32) -> &mut Self {
+        self.raw(0xE250_0000 | rn << 16 | rd << 12 | (imm8 & 0xFF))
+    }
+
+    /// `and rd, rn, #imm8`.
+    pub fn and(&mut self, rd: u32, rn: u32, imm8: u32) -> &mut Self {
+        self.raw(0xE200_0000 | rn << 16 | rd << 12 | (imm8 & 0xFF))
+    }
+
+    /// `orr rd, rn, rm`.
+    pub fn orr_reg(&mut self, rd: u32, rn: u32, rm: u32) -> &mut Self {
+        self.raw(0xE180_0000 | rn << 16 | rd << 12 | rm)
+    }
+
+    /// `mov rd, rm, lsl #shift`.
+    pub fn lsl(&mut self, rd: u32, rm: u32, shift: u32) -> &mut Self {
+        self.raw(0xE1A0_0000 | rd << 12 | (shift & 31) << 7 | rm)
+    }
+
+    /// `mov rd, rm, lsr #shift` (shift 1-31).
+    pub fn lsr(&mut self, rd: u32, rm: u32, shift: u32) -> &mut Self {
+        self.raw(0xE1A0_0020 | rd << 12 | (shift & 31) << 7 | rm)
+    }
+
+    /// `ldr rd, [rn, #off]`.
+    pub fn ldr(&mut self, rd: u32, rn: u32, off: u32) -> &mut Self {
+        self.raw(0xE590_0000 | rn << 16 | rd << 12 | (off & 0xFFF))
+    }
+
+    /// `ldrh rd, [rn, #off]` (off < 256).
+    pub fn ldrh_off(&mut self, rd: u32, rn: u32, off: u32) -> &mut Self {
+        self.raw(0xE1D0_00B0 | rn << 16 | rd << 12 | (off & 0xF0) << 4 | (off & 0xF))
+    }
+
+    /// `strb rd, [rn, rm]`.
+    pub fn strb_reg(&mut self, rd: u32, rn: u32, rm: u32) -> &mut Self {
+        self.raw(0xE7C0_0000 | rn << 16 | rd << 12 | rm)
+    }
+
+    /// `ldrb rd, [rn, rm]`.
+    pub fn ldrb_reg(&mut self, rd: u32, rn: u32, rm: u32) -> &mut Self {
+        self.raw(0xE7D0_0000 | rn << 16 | rd << 12 | rm)
+    }
+
+    /// `strh rd, [rn], #2` (store and step the pointer).
+    pub fn strh_post2(&mut self, rd: u32, rn: u32) -> &mut Self {
+        self.raw(0xE0C0_00B2 | rn << 16 | rd << 12)
+    }
+
+    /// `swi n` in ARM state (the BIOS reads the number from bits 16-23).
+    pub fn swi(&mut self, n: u32) -> &mut Self {
+        self.raw(0xEF00_0000 | (n & 0xFF) << 16)
+    }
+
+    /// `bx lr`.
+    pub fn bx_lr(&mut self) -> &mut Self {
+        self.raw(0xE12F_FF1E)
     }
 
     /// `mov r0, r0`. A DMA started by the previous store runs at the next instruction boundary;

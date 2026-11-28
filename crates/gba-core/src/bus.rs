@@ -115,6 +115,9 @@ const REGION_SRAM: u32 = 0xE;
 const REGION_SRAM_MIRROR: u32 = 0xF;
 
 pub const BIOS_SIZE: usize = 16 * 1024;
+/// Largest cycle count a loaded state may carry: 2^56 cycles is over 136 years of emulated time,
+/// and keeps every `cycles + delay` sum far from overflow.
+const MAX_STATE_CYCLES: u64 = 1 << 56;
 /// First address of EWRAM: everything below is the BIOS or unmapped.
 const EWRAM_START: u32 = REGION_EWRAM << 24;
 const EWRAM_SIZE: usize = 256 * 1024;
@@ -349,6 +352,11 @@ impl Bus {
         }
     }
 
+    /// Buttons held (bit set = pressed).
+    pub fn keys_held(&self) -> u16 {
+        self.keypad.held()
+    }
+
     pub fn power(&self) -> Power {
         self.power
     }
@@ -386,6 +394,11 @@ impl Bus {
     }
 
     /// True when SWIs are served by the high-level BIOS.
+    /// The 16 KiB BIOS image in use (our HLE image or the user's).
+    pub fn bios_image(&self) -> &[u8] {
+        &self.bios
+    }
+
     pub fn hle_bios(&self) -> bool {
         self.hle_bios
     }
@@ -1184,6 +1197,17 @@ impl Bus {
         self.stop_warned = r.bool()?;
         self.backup.load_state(r)?;
         self.gpio.load_state(r)?;
+        // Every event at or before `cycles` was processed when the state was saved. A damaged
+        // state that breaks this is refused: catching up on it could take hours.
+        if self.cycles > MAX_STATE_CYCLES
+            || !self.ppu.schedule_ok(self.cycles)
+            || !self.apu.schedule_ok(self.cycles)
+            || !self.timers.schedule_ok(self.cycles)
+        {
+            return Err(StateError::Corrupt(
+                "event times do not match the cycle count",
+            ));
+        }
         // Derived, never saved (invariant 4).
         self.reschedule();
         Ok(())

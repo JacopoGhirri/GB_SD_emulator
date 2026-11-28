@@ -30,8 +30,6 @@ pub enum StateError {
     WrongMachine(&'static str),
     /// Well-formed bytes that describe an impossible machine (never produced by `save_state`).
     Corrupt(&'static str),
-    /// STAND-IN(phase 11): whole-machine save states do not exist yet.
-    Unsupported,
 }
 
 impl fmt::Display for StateError {
@@ -45,7 +43,6 @@ impl fmt::Display for StateError {
                 write!(f, "save state is for a different {what}")
             }
             StateError::Corrupt(what) => write!(f, "save state is corrupt: {what}"),
-            StateError::Unsupported => write!(f, "save states are not supported yet"),
         }
     }
 }

@@ -464,8 +464,11 @@ impl Rtc {
         self.control = CONTROL_POWER_OFF;
     }
 
+    /// `base` is not saved: it is the host time the frontend stamped when this session started,
+    /// a setting like the audio sample rate. Loading a state made in this session therefore puts
+    /// the clock back to the moment of the save (the saved cycle count and offset), and loading
+    /// one from an older session does not drag the clock back to that day.
     pub fn save_state(&self, w: &mut StateWriter) {
-        w.u64(self.base as u64);
         w.u64(self.offset as u64);
         w.u8(self.control);
         w.bool(self.cs);
@@ -481,7 +484,6 @@ impl Rtc {
     }
 
     pub fn load_state(&mut self, r: &mut StateReader) -> Result<(), StateError> {
-        self.base = r.u64()? as i64;
         self.offset = r.u64()? as i64;
         self.control = r.u8()?;
         self.cs = r.bool()?;
@@ -493,6 +495,11 @@ impl Rtc {
         r.bytes(&mut self.buf)?;
         self.len = r.u8()?.min(DATE_TIME_LEN as u8);
         self.index = r.u8()?;
+        // `clock_edge` indexes `buf` with `index` while writing (reads use `get` and may run
+        // past the end): a damaged state must not point a write past the buffer.
+        if self.phase == Phase::Write && self.index >= self.len {
+            return Err(StateError::Corrupt("RTC transfer position"));
+        }
         self.sio_out = r.bool()?;
         Ok(())
     }
@@ -760,6 +767,7 @@ mod tests {
         rtc.save_state(&mut w);
         let bytes = w.into_bytes();
         let mut copy = Rtc::new();
+        copy.set_base(1_234_567_890); // a session setting, not state
         copy.load_state(&mut StateReader::new(&bytes)).unwrap();
         let rest = |r: &mut Rtc| -> Vec<bool> {
             let mut d = drive(r, 0);

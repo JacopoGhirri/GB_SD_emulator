@@ -247,6 +247,12 @@ impl Ppu {
     // ---- Timing ----
 
     /// Cycle of the next event.
+    /// True if the next line event is one `run_until(now)` could have left: after `now`, and
+    /// at most one line away.
+    pub fn schedule_ok(&self, now: u64) -> bool {
+        self.next_event > now && self.next_event <= now + CYCLES_PER_LINE
+    }
+
     pub fn next_event(&self) -> u64 {
         self.next_event
     }

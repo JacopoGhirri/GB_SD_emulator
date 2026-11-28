@@ -41,7 +41,8 @@ Game Boy project's full log (678 lines) is archived at `docs/archive/gb_markdown
 - [x] G8 First playable (evidence: `docs/log/gba-08.md`; owner-reported on the Deck 2026-11-28, session log waived, replay screenshots delegated): GBA in `gb-sdl`, owner GBA ROMs 1 + 2
 - [x] G9 Audio (evidence: `docs/log/gba-09.md`; owner-reported fine 2026-11-28, Deck test waived by the owner): PSG, FIFOs, sound DMA, `--wav`, audio-paced frontend
 - [x] G10 Cartridge RTC (evidence: `docs/log/gba-10.md`; owner gate waived 2026-11-28, agent's checks accepted): GPIO + S-3511, `.rtc` sidecar; owner GBA ROM 2's clock set and relaunch checked by the agent
-- [ ] G11 Save states
+- [ ] G11 Save states (in progress: core container, 21 `save_state` tests, owner GBA ROM 1 state check, F5/F6/F8 for GBA
+      committed; sensitivity check, frontend self-test and gate next; evidence `docs/log/gba-11.md`)
 - [ ] G12 Accuracy triage and performance
 - [ ] G13 Polish, robustness, packaging, documentation, release
 
@@ -179,4 +180,4 @@ Change one only with a dated note here saying why.
   Owner GBA ROMs 1 and 2 save fine.
 
 ## Next (resume here)
-1. G11 (save states): read `docs/phases/gba-11-save-states.md` and start.
+1. G11: sensitivity check (scratch script, table into `docs/log/gba-11.md`), Xvfb F5/F6/F8 check, gate.

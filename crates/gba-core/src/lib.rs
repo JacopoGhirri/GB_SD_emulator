@@ -4,9 +4,9 @@
 //! bus with the real memory map, I/O registers, interrupts, timers, keypad and HALT (phase G3),
 //! the four DMA channels and the high-level BIOS (SWI services in Rust, phase G4), the
 //! cartridge backup chips: SRAM, Flash and EEPROM (phase G5), and the PPU's display timing and
-//! background renderer, modes 0-5 (phase G6), sprites and effects (G7), sound (G9), and the
-//! cartridge GPIO port with its real-time clock (G10); every `STAND-IN(phase N)` is replaced by
-//! the phase named in its tag.
+//! background renderer, modes 0-5 (phase G6), sprites and effects (G7), sound (G9), the
+//! cartridge GPIO port with its real-time clock (G10) and whole-machine save states (G11); every
+//! `STAND-IN(phase N)` is replaced by the phase named in its tag.
 
 mod apu;
 mod bios;
@@ -122,6 +122,17 @@ impl CpuSnapshot {
     }
 }
 
+/// Bump when the layout of any component's `save_state` changes. Old states are rejected, not
+/// guessed at.
+const STATE_VERSION: u32 = 1;
+/// magic + version + BIOS mode + BIOS hash + cartridge id + payload length + payload checksum.
+const STATE_HEADER_LEN: usize = 4 + 4 + 1 + 8 + 8 + 4 + 8;
+const BIOS_MODE_HLE: u8 = 0;
+const BIOS_MODE_IMAGE: u8 = 1;
+/// Cartridge header bytes that name the game (GBATEK "GBA Cartridge Header": title 0A0h to
+/// complement check 0BDh, plus the two reserved bytes).
+const HEADER_ID_RANGE: std::ops::Range<usize> = 0xA0..0xC0;
+
 /// The machine.
 pub struct Gba {
     cpu: Cpu,
@@ -199,6 +210,13 @@ impl Gba {
             self.cpu.step(&mut self.bus);
         }
         (self.bus.cycles() - before) as u32
+    }
+
+    /// True if a DMA channel is active: it runs at the start of the next [`Gba::step`] (an
+    /// immediate transfer just enabled, or an HBlank/VBlank/FIFO trigger that just fired). A
+    /// transfer is never left half-done between steps.
+    pub fn dma_pending(&self) -> bool {
+        self.bus.dma_active()
     }
 
     /// True while the CPU waits in HALT.
@@ -383,14 +401,103 @@ impl Gba {
         self.bus.gpio.rtc.set_offset(offset);
     }
 
-    /// STAND-IN(phase 11): empty snapshot.
-    pub fn save_state(&self) -> Vec<u8> {
-        Vec::new()
+    /// Identifies the cartridge a state belongs to: a hash of header bytes 0xA0..0xC0 (title,
+    /// game code, maker, unit, version, complement check) plus the ROM size. Hashing the whole
+    /// ROM (up to 32 MiB) on every quick save would be slow; the header names the game and its
+    /// revision.
+    fn cartridge_id(&self) -> u64 {
+        let rom = self.bus.cart.rom();
+        let mut id = rom.get(HEADER_ID_RANGE).unwrap_or(&[]).to_vec();
+        id.extend_from_slice(&(rom.len() as u64).to_le_bytes());
+        state::checksum(&id)
     }
 
-    /// STAND-IN(phase 11): always refuses.
-    pub fn load_state(&mut self, _data: &[u8]) -> Result<(), StateError> {
-        Err(StateError::Unsupported)
+    /// Which BIOS runs: 0 = high-level emulation, 1 = a user image, followed by a hash of the
+    /// image (0 for HLE). A state's CPU may be inside BIOS code, so it only makes sense with the
+    /// same BIOS.
+    fn bios_id(&self) -> (u8, u64) {
+        if self.bus.hle_bios() {
+            (BIOS_MODE_HLE, 0)
+        } else {
+            (BIOS_MODE_IMAGE, state::checksum(self.bus.bios_image()))
+        }
+    }
+
+    /// Serialise the whole machine: CPU, memories, I/O, interrupts, timers, DMA, PPU (both frame
+    /// buffers), APU, backup chip and GPIO/RTC. Not included: the ROM, the BIOS image, the audio
+    /// output queue, warnings, the frontend's audio settings and the RTC's host-time base.
+    /// Deterministic: the same machine always gives the same bytes (0.7-0.85 MB: RAM, VRAM,
+    /// both 300 KB frame buffers and up to 128 KB of backup).
+    pub fn save_state(&self) -> Vec<u8> {
+        let mut payload = state::StateWriter::new();
+        self.cpu.save_state(&mut payload);
+        self.bus.save_state(&mut payload);
+        let payload = payload.into_bytes();
+
+        let (bios_mode, bios_hash) = self.bios_id();
+        let mut out = state::StateWriter::new();
+        out.bytes(&state::MAGIC);
+        out.u32(STATE_VERSION);
+        out.u8(bios_mode);
+        out.u64(bios_hash);
+        out.u64(self.cartridge_id());
+        out.u32(payload.len() as u32);
+        out.u64(state::checksum(&payload));
+        out.bytes(&payload);
+        out.into_bytes()
+    }
+
+    /// Restore a state made by [`Gba::save_state`] for the same cartridge and BIOS. Never panics
+    /// on bad input. If it returns an error the machine is left exactly as it was before the call
+    /// (a backup is restored), so a bad file cannot wreck a running game.
+    pub fn load_state(&mut self, data: &[u8]) -> Result<(), StateError> {
+        let mut r = state::StateReader::new(data);
+        let mut magic = [0u8; 4];
+        r.bytes(&mut magic)?;
+        if magic != state::MAGIC {
+            return Err(StateError::BadMagic);
+        }
+        let version = r.u32()?;
+        if version != STATE_VERSION {
+            return Err(StateError::UnsupportedVersion(version));
+        }
+        if (r.u8()?, r.u64()?) != self.bios_id() {
+            return Err(StateError::WrongMachine("BIOS"));
+        }
+        if r.u64()? != self.cartridge_id() {
+            return Err(StateError::WrongMachine("cartridge"));
+        }
+        let len = r.u32()? as usize;
+        let expected = r.u64()?;
+        if r.remaining() != len {
+            return Err(StateError::Truncated);
+        }
+        let payload = &data[STATE_HEADER_LEN..];
+        if state::checksum(payload) != expected {
+            return Err(StateError::Checksum);
+        }
+
+        // A checksum-valid payload is still parsed field by field and can be rejected (wrong
+        // sizes, impossible values). Keep a backup so that failure leaves the machine intact.
+        let backup = self.save_state();
+        let result = self.load_payload(payload);
+        if result.is_err() {
+            // Our own output always parses; ignoring the result cannot hide a failure that matters.
+            let _ = self.load_payload(&backup[STATE_HEADER_LEN..]);
+        }
+        result
+    }
+
+    fn load_payload(&mut self, payload: &[u8]) -> Result<(), StateError> {
+        let mut r = state::StateReader::new(payload);
+        self.cpu.load_state(&mut r)?;
+        self.bus.load_state(&mut r)?;
+        if r.remaining() != 0 {
+            return Err(StateError::Corrupt("trailing bytes"));
+        }
+        // Derived: the buttons the frontend last set are the keypad's held buttons.
+        self.keys = Keys(self.bus.keys_held());
+        Ok(())
     }
 
     /// One-time notes (bad header, unknown backup, unimplemented SWI, ...), drained on read.

@@ -131,8 +131,9 @@ they got there. (SDL sees Steam's virtual gamepad, which has no back-grip button
 them.) The analogue triggers (L2/R2) are not used by the emulator.
 
 ### Save states: what to know
-- State files are `<rom>.state1` ... `.state9` beside the ROM (about 270 KB each) and are tied to that
-  exact ROM and console model: loading one into another game is refused with a message, not a crash.
+- State files are `<rom>.state1` ... `.state9` beside the ROM (about 270 KB each for the Game Boy, 0.7-0.85 MB
+  for the GBA) and are tied to that exact ROM and console model (GBA: and BIOS setting): loading one into
+  another game is refused with a message, not a crash.
 - A state includes the cartridge RAM, so **loading a state across an in-game save puts the
   save file back to what it was then** at the next flush. State files are not a substitute for the game's
   own save; keep playing normally and treat quick save as a convenience.
@@ -182,14 +183,21 @@ Game Boy ones. Updating an existing Deck folder: copy the new `gb-sdl`, `run.sh`
   page up and down.
 - The picture is 240x160, so on the Deck's 1280x800 screen it is scaled 5x (1200x800) with thin bars left
   and right; the window starts at `scale` times 240x160 on a desktop.
-- **No sound yet** (phase G9): the game is paced by a timer instead of the audio device.
-- **No save states yet** (phase G11): F5 / F8 say so. Battery saves work: `saves/<game>.gba.sav` holds the
-  raw chip (32 KiB SRAM, 64 / 128 KiB Flash, 512 B / 8 KiB EEPROM). A save of the wrong size is moved to
-  `.sav.bad` and never loaded or overwritten.
+- Sound works as for the Game Boy (phase G9): the game is paced by the audio device.
+- **Save states work as for the Game Boy** (phase G11): F5 quick save, F6 next slot (1-9), F8 quick load,
+  files `saves/<game>.gba.state1` ... `.state9`. A GBA state is about 0.7-0.85 MB (it holds both screen
+  buffers and the battery chip). It is tied to that ROM and to the BIOS setting (built-in or your `bios =`
+  file): changing either makes old states refuse to load, with a message. Loading a state also restores the
+  battery chip, so the section 10 warning applies: **loading a state made before an in-game save reverts the
+  `.sav` at the next flush.** The cartridge clock is restored to the moment of the save when the state is
+  from the same session; with a state from an earlier session the clock stays near the real date (off by at
+  most the length of the session the state came from), instead of jumping back to the day it was made.
+- Battery saves: `saves/<game>.gba.sav` holds the raw chip (32 KiB SRAM, 64 / 128 KiB Flash, 512 B / 8 KiB
+  EEPROM). A save of the wrong size is moved to `.sav.bad` and never loaded or overwritten.
 - No BIOS file is needed (a built-in replacement is used). If you have your own BIOS dump you can point
   `bios = path` in `config.ini` at it; a wrong path or size stops the program with a message.
 - Emulator warnings (for example a BIOS call that is not implemented) show in the window title and are
   listed again at exit. A Game Mode session keeps no log (section 7), so when a game misbehaves run
   `./gb-sdl 2>&1 | tee session.txt` from Konsole in Desktop Mode and send `session.txt`.
-- Owner GBA ROM 2 and its sister releases have a clock on the cartridge, which is not emulated yet (phase G10): the
-  game says "The internal battery has run dry" and time-based events do not happen. It is otherwise playable.
+- Owner GBA ROM 2 and its sister releases have a clock on the cartridge, emulated since phase G10: it follows the
+  Deck's clock, and the difference to what the game set it to is kept in `saves/<game>.gba.rtc`.
