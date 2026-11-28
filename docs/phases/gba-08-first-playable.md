@@ -61,7 +61,9 @@ present, do tasks 1-4 and 8 only, then ask.
 
 ## Gate (definition of done)
 - [ ] Owner named at least one game; each named game boots, reaches interactive play, and can **save and reload**
-      (**owner-reported**, with Deck session logged: copy `gb_log.txt` contents into `docs/log/gba-08.md`).
+      (**owner-reported**, with the Deck session's messages logged: `./gb-sdl 2>&1 | tee session.txt` from Konsole,
+      contents into `docs/log/gba-08.md`. *2026-11-28: `gb_log.txt` came from an older launcher; the packaged
+      `run.sh` keeps no log of a normal session, only `last_error.txt` after a failure.*)
 - [ ] At least one recorded replay with owner-approved hashes passes in `gba_local.rs`; replay twice gives identical
       hashes (determinism).
 - [x] No panic or hang over each game's longest replay; `Gba::take_warnings()` output for each game is recorded

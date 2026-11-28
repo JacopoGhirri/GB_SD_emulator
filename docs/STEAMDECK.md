@@ -100,13 +100,14 @@ messages of a working session, run `./gb-sdl` from Konsole in Desktop Mode.
 ## 9. Sound (phase 6; owner-confirmed fine on the Deck 2026-11-16 with owner GBC ROM 1, 16 underruns in ~9.6 min, not audible)
 - `gb-sdl` opens the default SDL audio device (48 kHz stereo) and paces the game by the audio clock. If the Deck has no usable audio device it prints a warning and falls back to timer pacing.
 - Keys (Desktop Mode): `1`-`4` mute channels 1-4, `+`/`-` volume. `--no-audio` turns sound off. On exit it prints one line of queue statistics (underruns should be 0).
-- Crackle or lag in Game Mode: none reported. If it appears, send the "audio:" line from `~/gb_log.txt`.
+- Crackle or lag in Game Mode: none reported. If it appears, run `./gb-sdl 2>&1 | tee session.txt` from Konsole in Desktop Mode
+  and send the "audio:" line printed at exit (section 7: a normal Game Mode session keeps no log).
 
 ## 10. Controls, config file, save states (phase 8)  [implemented and unit-tested; not yet tried on the Deck]
 Everything here can be changed in `config.ini` (`key.NAME = ...` for the keyboard, `pad.NAME = ...` for
 the gamepad; a line replaces that control's defaults). Command-line flags override the file. The file is
 looked up beside the binary, then in `~/.config/gb-sdl/config.ini`; `--config FILE` names one explicitly.
-A mistake in it stops the program with a message naming the line (see `gb_log.txt`).
+A mistake in it stops the program with a message naming the line (in `last_error.txt`, section 7).
 
 | Action | Keyboard | Gamepad (default) |
 |---|---|---|
@@ -136,8 +137,8 @@ them.) The analogue triggers (L2/R2) are not used by the emulator.
   save file back to what it was then** at the next flush. State files are not a substitute for the game's
   own save; keep playing normally and treat quick save as a convenience.
 - Reset, save state and load state are disabled while `--record` is active. (`--record` needs a ROM path, not the game list.)
-- Messages ("saved state 1", "paused", ...) show in the window title for 3 seconds and in `gb_log.txt`;
-  there is no on-screen text, so in Game Mode you will mostly notice them by the effect.
+- Messages ("saved state 1", "paused", ...) show in the window title for 3 seconds and on the terminal
+  (section 7); there is no on-screen text, so in Game Mode you will mostly notice them by the effect.
 
 ## 11. The game list (folder mode)  [implemented, unit-tested and smoke-run headless; not yet tried on the Deck]
 Started without a ROM (`./gb-sdl`, or the packaged `run.sh`), the program lists every `.gb` / `.gbc` / `.gba`
@@ -187,6 +188,7 @@ Game Boy ones. Differences from the Game Boy:
 - No BIOS file is needed (a built-in replacement is used). If you have your own BIOS dump you can point
   `bios = path` in `config.ini` at it; a wrong path or size stops the program with a message.
 - Emulator warnings (for example a BIOS call that is not implemented) show in the window title and are
-  listed again at exit in `gb_log.txt`: send that file when a game misbehaves.
+  listed again at exit. A Game Mode session keeps no log (section 7), so when a game misbehaves run
+  `./gb-sdl 2>&1 | tee session.txt` from Konsole in Desktop Mode and send `session.txt`.
 - Owner GBA ROM 2 and its sister releases have a clock on the cartridge, which is not emulated yet (phase G10): the
   game says "The internal battery has run dry" and time-based events do not happen. It is otherwise playable.

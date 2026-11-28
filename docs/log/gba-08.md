@@ -114,6 +114,42 @@ cargo exit 0, 10 min 24 s (G7: 623 and about 9 min). Changed rows: `unit: gb_sdl
 target (CLAUDE.md section 12); the GBA replays add about 36 s. G12's performance work is the place to win it back.
 `scripts/check_docs.sh`: all relative links resolve (44 files). fmt and clippy `-D warnings` clean.
 
+## Real-frontend test, driven by the agent (2026-11-28)
+Owner asked for every check the agent can do itself. Setup: the packaged `release/gb-sdl-deck.tar.gz` unpacked into
+a scratch folder, copies of `owner_gba_1.gba`, `owner_gba_2.gba`, `owner_gb_1.gb` in its `games/`, `gb-sdl` (and `run.sh`) run on an
+invisible X display (`Xvfb :99`, `SDL_AUDIODRIVER=dummy`; owner installed `xvfb` and `xdotool` in WSL for this),
+real key events sent with `xdotool` (XTEST, the same path as a physical keyboard), checks made with the emulator's
+own F12 screenshots. Keyboard defaults: X = A, Z = B, Enter = Start, Backspace = Select, Q / W = L / R.
+
+| Check | Result |
+|---|---|
+| Folder mode game list: Enter on the first entry (`owner_gba_1`) | owner GBA ROM 1 starts (`loaded OWNER GBA 1`) |
+| Intro, title, controls help, professor, name entry | all as headless; name typed with A, **Select** (case switch) and **Right**: "Ab" |
+| Rival preset name with **Down** + A, intro end | bedroom reached |
+| Walking with the D-pad held | player moves |
+| **L (Q)** in the overworld | owner GBA ROM 1's HELP System opens (its documented L/R function) |
+| **R (W)** in the overworld | HELP System opens |
+| Start menu, SAVE, YES | "SAVING...", then the file is **not** written before 30 s (periodic flush) |
+| Hold Start + Select 1.5 s | "keep holding Start+Select for the game list", back to the list, `saves/owner_gba_1.gba.sav` (131072 bytes) written at that moment |
+| Relaunch owner GBA ROM 1 from the list, Continue | CONTINUE shows PLAYER Ab, TIME 0:01; the game resumes where it was saved |
+| Second in-game save (overwrite), then `pkill -TERM gb-sdl` | file mtime unchanged before the kill (1795866346.199), kill at 1795866544.308, mtime **1795866544.327** after: the SIGTERM flush wrote it; exit status 0. Loading that file headlessly (`gba-cli --save`) continues in the bedroom |
+| `run.sh` launch, Down to `owner GB ROM 1` (Game Boy) | Game Boy intro at 160x144; Esc returns to the list |
+| Down to `owner GBA ROM 2` | owner GBA ROM 2 intro at 240x160 (picture size switches both ways) |
+| Owner GBA ROM 2 with the headless save placed in `saves/`, Continue | "The internal battery has run dry..." (no RTC, G10), then the moving truck as saved; the save is byte-identical after quitting (Continue alone does not rewrite it) |
+| Esc in game, Esc in the list | program quits; `run.sh` left no `last_error.txt` (only written on failure) |
+| `gb-sdl games/owner_gba_1.gba --record rec.txt`, presses incl. Q / W, F12, Esc | `rec.txt` has `286 L`, `334 R`, ..., `# end 1406`; the F12 PNG's pixels hash to `18b4bb2705f90cb1`, which `gba-cli run --input rec.txt --hash-at` reproduces (frames 1356-1398, a static screen): **recordings replay exactly** |
+| Hand-made ROM calling SWI 1Ah (not implemented) | window title "gb-sdl - warning: unimplemented SWI 0x1A: ignored"; each warning printed once on stderr and listed again at exit |
+| `bios = no_such_bios.bin` in a config | `error: config: bios = no_such_bios.bin: cannot read it: ...`, exit status 1, no window |
+| Unknown option / missing ROM | exit status 2 / 1 |
+
+**Bug found and fixed:** every core warning was printed twice on stderr (once by the warnings channel, once by the
+on-screen notice, which also prints). Now earlier warnings are printed with `warning:` and the newest one goes
+through the notice only, with the same prefix. Re-run: three warnings, three lines, plus the exit summary.
+
+Not testable here (owner, on the Deck): the physical gamepad (SDL GameController events cannot be faked without
+`/dev/uinput`), Game Mode, focus-loss flush (no second window on Xvfb), and real speed on the Deck's CPU (this PC runs
+Owner GBA ROM 1 headless at 4.6x real time; the Deck is slower, unmeasured).
+
 ## Unverified / decisions
 - Recording semantics of `gb-sdl --record` for GBA are the Game Boy ones (buttons before the frame); unit-tested via
   the formatter, not yet by an owner recording.
@@ -121,6 +157,8 @@ target (CLAUDE.md section 12); the GBA replays add about 36 s. G12's performance
 - Instant Flash erase/program (G5 decision 1) did not trouble either game's save.
 
 ## Owner gate (open)
-- [ ] Owner plays owner GBA ROM 1 (and owner GBA ROM 2) in `gb-sdl` on the desktop and on the Deck: boot, play, save in game, quit,
-      relaunch, continue; paste `gb_log.txt` here (owner-reported).
+- [ ] Owner plays owner GBA ROM 1 (and owner GBA ROM 2) on the **Deck** (the desktop path was driven by the agent, above): boot, play,
+      save in game, quit,
+      relaunch, continue; paste the messages of `./gb-sdl 2>&1 | tee session.txt` (Konsole, Desktop Mode) here
+      (owner-reported). The packaged `run.sh` keeps no log of a normal session.
 - [ ] Owner approves the replay screenshots (or records own replays with `gb-sdl --record`).

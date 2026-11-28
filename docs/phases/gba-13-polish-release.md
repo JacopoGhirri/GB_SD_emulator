@@ -32,7 +32,7 @@ accuracy.md` and `09-cleanup.md` for the checklists that worked.
    that proves it fails on a planted `.gba`). `config.ini` template lists `bios`, `key.l/r`, `pad.l/r`; the
    template test proves it equals the defaults.
 5. `docs/STEAMDECK.md`: GBA specifics (L/R, 240x160 at 5x, save and state locations, `bios` option and that none is
-   required, how to read `gb_log.txt` warnings, what Steam Input back buttons can do). Keep every instruction that
+   required, how to read the warnings (`./gb-sdl 2>&1 | tee session.txt` in Desktop Mode, or `last_error.txt`), what Steam Input back buttons can do). Keep every instruction that
    was confirmed on hardware; mark new ones unconfirmed until the owner confirms.
 6. **Owner Deck test** (the closing human gate): unpack the newest `release/gb-sdl-deck.tar.gz`, add games, launch
    from Game Mode, check (a) the list shows `.gb`, `.gbc` and `.gba` games, (b) a Game Boy game still works exactly

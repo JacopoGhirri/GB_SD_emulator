@@ -112,11 +112,12 @@ impl Session {
     /// look at when a game misbehaves: print each one, show the newest on screen for 3 s.
     fn note_warnings(&mut self, fe: &mut Frontend) {
         let new = self.console.take_warnings();
-        for w in &new {
-            eprintln!("warning: {w}");
-        }
-        if let Some(last) = new.last() {
-            fe.notice.show(&mut fe.canvas, last);
+        if let Some((last, earlier)) = new.split_last() {
+            for w in earlier {
+                eprintln!("warning: {w}");
+            }
+            // The notice prints its text to stderr too, so the newest one is printed there once.
+            fe.notice.show(&mut fe.canvas, &format!("warning: {last}"));
         }
         self.warnings.extend(new);
     }

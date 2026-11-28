@@ -132,8 +132,10 @@ Change one only with a dated note here saying why.
 ## Owner inputs
 - [x] GBA games (2026-11-28): the ROMs in `roms/`. `owner_gba_1.gba` = OWNER GBA 1, ABDE, Flash 128 K, no RTC;
       `owner_gba_2.gba` = OWNER GBA 2, ABCE, Flash 128 K, cartridge RTC (G10). No game-code table exists.
-- [ ] G8 owner gate: play owner GBA ROMs 1/2 on desktop and Deck (save, quit, relaunch, continue; `gb_log.txt` into the
-      log) and approve the agent-scripted replay screenshots (or record own replays).
+- [ ] G8 owner gate: play owner GBA ROMs 1/2 on the **Deck** (save, quit, relaunch, continue; Konsole
+      `./gb-sdl 2>&1 | tee session.txt` output into the log) and approve the agent-scripted replay screenshots.
+      The desktop frontend path (keys incl. L/R, list, saves, SIGTERM flush, recording) was driven by the agent
+      under Xvfb + xdotool (log, "Real-frontend test").
 - [ ] Whether the owner wants the mGBA test-suite toolchain installed (G12; default: no).
 - [ ] Whether to push commits and tags (always ask).
 
@@ -157,6 +159,6 @@ Change one only with a dated note here saying why.
 - G10: owner GBA ROM 2's RTC (sidecar `.rtc` offset file, as planned).
 
 ## Next (resume here)
-1. G8 owner gate: wait for the owner's desktop/Deck play report and replay approval; then tick the gate, tag
+1. G8 owner gate: wait for the owner's Deck play report and replay approval; then tick the gate, tag
    `gba-phase-8-done`. If the owner finds a bug: reproduce with `gb-sdl --record` + `gba-cli --input`, fix, log.
 2. Then G9 (audio).
