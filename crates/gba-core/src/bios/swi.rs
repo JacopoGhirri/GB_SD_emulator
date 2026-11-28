@@ -238,8 +238,8 @@ fn obj_affine_set(bus: &mut Bus, mut src: u32, mut dst: u32, count: u32, stride:
 }
 
 /// SWI 19h SoundBias: level 0 if r0 = 0, else 0x200; the upper bits stay (GBATEK). The real
-/// BIOS steps the level with short delays; we set it at once (unverified: inaudible until the
-/// APU exists, phase G9 may revisit).
+/// BIOS steps the level with short delays; we set it at once. The APU measures its output from
+/// the current bias, so the jump is not an audible click (the ramp's only purpose on hardware).
 fn sound_bias(bus: &mut Bus, r0: u32) {
     let level = if r0 == 0 { 0 } else { SOUNDBIAS_DEFAULT_LEVEL };
     let old = bus.read16(IO_BASE + REG_SOUNDBIAS, Access::N) as u16;

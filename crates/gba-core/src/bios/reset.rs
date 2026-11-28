@@ -69,7 +69,9 @@ pub fn register_ram_reset(bus: &mut Bus, flags: u32) {
         if reg.write_mask == 0 || reg.addr as usize >= IO_SIZE || reg.addr == REG_POSTFLG {
             continue;
         }
-        if !wanted(group(reg.addr)) {
+        // Sound is reset as a whole below: writing zeros through the normal path would push
+        // samples into the FIFOs and touch only the wave RAM bank that is not playing.
+        if group(reg.addr) == Group::Sound || !wanted(group(reg.addr)) {
             continue;
         }
         for off in (reg.addr..reg.addr + reg.size.max(2)).step_by(2) {
@@ -87,6 +89,9 @@ pub fn register_ram_reset(bus: &mut Bus, flags: u32) {
     if flags & RESET_SIO != 0 {
         bus.io_reset_write(REG_RCNT, RCNT_GENERAL_PURPOSE);
     }
+    if flags & RESET_SOUND != 0 {
+        bus.reset_sound();
+    }
     bus.io_reset_write(REG_DISPCNT, DISPCNT_FORCED_BLANK);
 }
 
@@ -98,6 +103,7 @@ mod tests {
 
     const IO: u32 = 0x0400_0000;
     const REG_SOUND1CNT_L: u32 = 0x060;
+    const REG_SOUNDCNT_X: u32 = 0x084;
 
     fn dirty_bus() -> Bus {
         let mut b = Bus::new(Cartridge::from_bytes(vec![0; 0x400]).unwrap(), Vec::new());
@@ -114,6 +120,7 @@ mod tests {
         ] {
             b.write32(addr, 0xFFFF_FFFF, Access::N);
         }
+        b.write16(IO + REG_SOUNDCNT_X, 0x80, Access::N); // PSG registers need the master enable
         b.write16(IO + REG_SOUND1CNT_L, 0x7F, Access::N);
         b.write16(IO + REG_RCNT, 0x0001, Access::N);
         b.write32(IO + REG_TM0CNT_L, 0x0080_1234, Access::N); // timer 0 running

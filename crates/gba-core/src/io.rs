@@ -9,10 +9,8 @@
 //!   the *lower* half is readable; we apply it whichever half is readable (unverified for an
 //!   upper-readable, lower-write-only word such as DMAxCNT_L/H).
 //!
-//! Registers whose hardware arrives in a later phase are plain storage with these masks: the
-//! sound registers (phase G9). Their masks come from the GBATEK bit tables but are only exercised
-//! once that component exists, hence the `STAND-IN` tag on that group. The LCD registers belong
-//! to the PPU (phase G6): the bus applies these masks and forwards them.
+//! The sound registers belong to the APU (phase G9) and the LCD registers to the PPU (phase G6):
+//! the bus applies these masks and forwards them.
 //! The serial registers are plain storage for good: link cable is a non-goal (CLAUDE.md 1).
 //!
 //! Exclusions (no row): 0x4000136 IR register ("Ancient - Prototypes only"), 0x4700000 (3DS
@@ -139,9 +137,9 @@ pub const BLDCNT: IoReg = rw(0x050, "BLDCNT", 2, 0x3FFF);
 pub const BLDALPHA: IoReg = rw(0x052, "BLDALPHA", 2, 0x1F1F);
 pub const BLDY: IoReg = w(0x054, "BLDY", 2, 0x001F);
 
-// ---- Sound (GBATEK "GBA Sound Channel 1-4", "GBA Sound Control Registers").
-// STAND-IN(phase 9): plain storage until the APU exists. Length and frequency fields are
-// write-only, so the read masks are narrower than the write masks. ----
+// ---- Sound (GBATEK "GBA Sound Channel 1-4", "GBA Sound Control Registers"): owned by `apu/`,
+// which keeps the written values and acts on them; these rows give names and masks. Length and
+// frequency fields are write-only, so the read masks are narrower than the write masks. ----
 pub const SOUND1CNT_L: IoReg = rw(0x060, "SOUND1CNT_L", 2, 0x007F);
 pub const SOUND1CNT_H: IoReg = rw2(0x062, "SOUND1CNT_H", 2, 0xFFC0, 0xFFFF);
 pub const SOUND1CNT_X: IoReg = rw2(0x064, "SOUND1CNT_X", 2, 0x4000, 0xC7FF);
@@ -158,7 +156,7 @@ pub const SOUNDCNT_H: IoReg = rw2(0x082, "SOUNDCNT_H", 2, 0x770F, 0xFF0F);
 /// Bits 0-3 are channel-on flags set by the APU (read-only); bit 7 is the master enable.
 pub const SOUNDCNT_X: IoReg = rw2(0x084, "SOUNDCNT_X", 2, 0x008F, 0x0080);
 pub const SOUNDBIAS: IoReg = rw(0x088, "SOUNDBIAS", 2, 0xC3FE);
-/// Channel 3 wave pattern RAM (two banks; the bank switch is phase G9).
+/// Channel 3 wave pattern RAM: the bank that is not playing (SOUND3CNT_L bit 6).
 pub const WAVE_RAM: IoReg = rw(0x090, "WAVE_RAM", 16, 0xFFFF_FFFF);
 pub const FIFO_A: IoReg = w(0x0A0, "FIFO_A", 4, 0xFFFF_FFFF);
 pub const FIFO_B: IoReg = w(0x0A4, "FIFO_B", 4, 0xFFFF_FFFF);

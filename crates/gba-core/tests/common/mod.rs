@@ -11,6 +11,7 @@
 
 pub mod asm;
 pub mod scene;
+pub mod sound;
 
 use std::fs;
 use std::path::PathBuf;

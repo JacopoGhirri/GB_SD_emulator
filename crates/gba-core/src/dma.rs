@@ -17,6 +17,10 @@
 //!   GamePak. The first unit is non-sequential, the rest sequential.
 //! - Without the repeat bit, the enable bit clears itself at the end; with it, the channel waits
 //!   for its next trigger (VBlank, HBlank, sound FIFO).
+//! - Sound FIFO mode (DMA1/2 with special timing): each request from the FIFO moves 4 words;
+//!   "both Word Count register and DMA Transfer Type bit are ignored", and "the destination
+//!   address will not be incremented". The FIFO is chosen by the destination address, FIFO_A
+//!   (040000A0h) or FIFO_B (040000A4h).
 
 use crate::state::{StateError, StateReader, StateWriter};
 
@@ -55,6 +59,12 @@ pub const DMA_GAMEPAK_INTERNAL_CYCLES: u32 = 4;
 /// Word-count register widths: 14 bits on DMA0-2, 16 bits on DMA3.
 const COUNT_MAX_SMALL: u32 = 0x4000;
 const COUNT_MAX_DMA3: u32 = 0x1_0000;
+
+/// Units (words) per sound FIFO request.
+const FIFO_UNITS: u32 = 4;
+/// Destination addresses of the two sound FIFOs.
+const FIFO_A_ADDR: u32 = 0x0400_00A0;
+const FIFO_B_ADDR: u32 = 0x0400_00A4;
 
 /// When a channel starts (DMAxCNT_H bits 12-13).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -99,6 +109,8 @@ pub struct Channel {
     pub state: State,
     /// The internal cycles of this transfer have not been charged yet.
     pub fresh: bool,
+    /// Sound FIFO mode (DMA1/2, special timing); derived from `control` and the channel number.
+    pub fifo: bool,
 }
 
 impl Channel {
@@ -108,7 +120,7 @@ impl Channel {
 
     /// Bytes per unit.
     pub fn unit(&self) -> u32 {
-        if self.control & CNT_WORD != 0 {
+        if self.fifo || self.control & CNT_WORD != 0 {
             4
         } else {
             2
@@ -116,7 +128,19 @@ impl Channel {
     }
 
     fn dest_control(&self) -> u16 {
+        if self.fifo {
+            return CONTROL_FIXED;
+        }
         (self.control >> DEST_CONTROL_SHIFT) & ADDRESS_CONTROL_MASK
+    }
+
+    /// Units per transfer (4 in sound FIFO mode, else the count register).
+    fn units(&self, n: usize, cnt_l: u16) -> u32 {
+        if self.fifo {
+            FIFO_UNITS
+        } else {
+            unit_count(n, cnt_l)
+        }
     }
 
     fn source_control(&self) -> u16 {
@@ -169,6 +193,11 @@ pub fn cnt_h_channel(off: u32) -> Option<usize> {
     (n < DMA_CHANNELS && rel % DMA_STRIDE == DMA_CNT_H_OFFSET).then_some(n)
 }
 
+/// True if channel `n` with this CNT_H is in sound FIFO mode.
+fn fifo_mode(n: usize, control: u16) -> bool {
+    (n == 1 || n == 2) && Timing::from_control(control) == Timing::Special
+}
+
 /// I/O offsets of channel `n`'s SAD, DAD and CNT_L.
 pub fn register_offsets(n: usize) -> (u32, u32, u32) {
     let base = DMA_BASE + n as u32 * DMA_STRIDE;
@@ -193,6 +222,7 @@ impl Dma {
     ) -> Option<String> {
         let ch = &mut self.channels[n];
         ch.control = new;
+        ch.fifo = fifo_mode(n, new);
         let was_on = old & CNT_ENABLE != 0;
         let is_on = new & CNT_ENABLE != 0;
         if !is_on {
@@ -208,7 +238,7 @@ impl Dma {
         let align = !(ch.unit() - 1);
         ch.src = sad & align;
         ch.dst = dad & align;
-        ch.remaining = unit_count(n, cnt_l);
+        ch.remaining = ch.units(n, cnt_l);
         ch.fresh = true;
         ch.state = match ch.timing() {
             Timing::Immediate => State::Active,
@@ -220,10 +250,28 @@ impl Dma {
                 "DMA3 video capture mode is not emulated: the channel never starts".into(),
             );
         }
-        // DMA1/2 special timing waits for the sound FIFO. STAND-IN(phase 9): the APU will call
-        // `trigger(Timing::Special)` for the FIFO channels. DMA0 special is prohibited: it never
-        // starts (GBATEK).
+        // DMA1/2 special timing waits for the sound FIFO (`request_fifo`). DMA0 special is
+        // prohibited: it never starts (GBATEK).
         None
+    }
+
+    /// The sound FIFOs in `refill` (`apu::REFILL_A` / `REFILL_B` bits) want data: start the
+    /// armed FIFO-mode channel whose destination is that FIFO.
+    pub fn request_fifo(&mut self, refill: u8) {
+        for (bit, addr) in [
+            (crate::apu::REFILL_A, FIFO_A_ADDR),
+            (crate::apu::REFILL_B, FIFO_B_ADDR),
+        ] {
+            if refill & bit == 0 {
+                continue;
+            }
+            for ch in &mut self.channels[1..=2] {
+                if ch.fifo && ch.state == State::Armed && ch.dst == addr {
+                    ch.state = State::Active;
+                    ch.fresh = true;
+                }
+            }
+        }
     }
 
     /// Start every armed channel waiting for `timing`.
@@ -260,7 +308,7 @@ impl Dma {
         // Immediate transfers are one-shot even with the repeat bit (unverified: GBATEK only
         // describes repeat for triggered timings; mGBA and NanoBoyAdvance behave this way).
         if ch.control & CNT_REPEAT != 0 && ch.timing() != Timing::Immediate {
-            ch.remaining = unit_count(n, cnt_l);
+            ch.remaining = ch.units(n, cnt_l);
             if ch.dest_control() == CONTROL_INCREMENT_RELOAD {
                 ch.dst = dad & !(unit - 1);
             }
@@ -303,6 +351,7 @@ impl Dma {
                 _ => return Err(StateError::Corrupt("DMA channel state")),
             };
             ch.fresh = r.bool()?;
+            ch.fifo = fifo_mode(n, ch.control);
             let max = unit_count(n, 0);
             if ch.remaining > max || (ch.state == State::Active && ch.remaining == 0) {
                 return Err(StateError::Corrupt("DMA word count"));
@@ -513,5 +562,55 @@ mod tests {
         let mut bad = bytes.clone();
         bad[14] = 9; // channel 0 state byte
         assert!(Dma::new().load_state(&mut StateReader::new(&bad)).is_err());
+    }
+
+    /// DMA1/2 in special timing: 4 words per request whatever CNT_L and the word bit say, the
+    /// destination fixed (GBATEK "DMA sound mode").
+    #[test]
+    fn sound_fifo_mode_moves_four_words_to_a_fixed_destination() {
+        let mut d = Dma::new();
+        let c = control(0, 0, false, 3) | CNT_REPEAT; // halfword bit clear, increment dest
+        d.write_control(1, 0, c, 0x0800_0000, FIFO_A_ADDR, 100);
+        let ch = d.channels[1];
+        assert!(ch.fifo);
+        assert_eq!((ch.unit(), ch.remaining, ch.state), (4, 4, State::Armed));
+        d.request_fifo(crate::apu::REFILL_A);
+        assert_eq!(d.highest_active(), Some(1));
+        for _ in 0..3 {
+            assert_eq!(d.finish_unit(1, 100, FIFO_A_ADDR), UnitEnd::Continue);
+        }
+        assert_eq!(
+            d.finish_unit(1, 100, FIFO_A_ADDR),
+            UnitEnd::Finished {
+                irq: false,
+                disable: false
+            }
+        );
+        let ch = d.channels[1];
+        assert_eq!(ch.dst, FIFO_A_ADDR, "destination not incremented");
+        assert_eq!(ch.src, 0x0800_0010, "source advanced 4 words");
+        assert_eq!(
+            (ch.remaining, ch.state),
+            (4, State::Armed),
+            "re-armed for 4"
+        );
+    }
+
+    #[test]
+    fn fifo_requests_start_the_channel_aimed_at_that_fifo() {
+        let mut d = Dma::new();
+        let c = control(0, 0, true, 3) | CNT_REPEAT;
+        d.write_control(1, 0, c, 0, FIFO_B_ADDR, 0);
+        d.write_control(2, 0, c, 0, FIFO_A_ADDR, 0);
+        d.request_fifo(crate::apu::REFILL_A);
+        assert_eq!(d.channels[1].state, State::Armed, "DMA1 serves FIFO B here");
+        assert_eq!(d.channels[2].state, State::Active);
+        // DMA0 and DMA3 with special timing are not FIFO channels.
+        let mut d = Dma::new();
+        d.write_control(0, 0, c, 0, FIFO_A_ADDR, 0);
+        d.write_control(3, 0, c, 0, FIFO_A_ADDR, 0);
+        d.request_fifo(crate::apu::REFILL_A | crate::apu::REFILL_B);
+        assert!(!d.active());
+        assert!(!d.channels[0].fifo && !d.channels[3].fifo);
     }
 }

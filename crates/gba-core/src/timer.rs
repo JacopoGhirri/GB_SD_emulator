@@ -3,8 +3,8 @@
 //! Each timer counts up at the system clock divided by its prescaler (1, 64, 256 or 1024), or,
 //! in count-up (cascade) mode, once per overflow of the timer below it (not timer 0). On
 //! overflow it reloads from its reload register, may request an interrupt, and clocks the next
-//! timer if that one cascades. Phase G9 will also feed overflows of timers 0/1 to the sound FIFOs
-//! (hook: [`Timers::run_until`] reports which timers overflowed).
+//! timer if that one cascades. Overflows of timers 0/1 also clock the sound FIFOs:
+//! [`Timers::run_until`] reports each overflow, with its cycle, to a callback.
 //!
 //! # Lazy counting
 //! A running prescaled timer is not incremented cycle by cycle. It stores the counter value at a
@@ -139,23 +139,36 @@ impl Timers {
 
     /// Process every overflow up to and including cycle `now`, in time order; overflows at the
     /// same cycle are processed timer 0 first, so a cascade chain sees its lower timer's overflow
-    /// before its own (prescaled) one at that cycle. Returns the bit set of timers that overflowed
-    /// (the sound FIFO hook for phase G9).
-    pub fn run_until(&mut self, now: u64, irq: &mut Interrupts) -> u8 {
+    /// before its own (prescaled) one at that cycle. `on_overflow(timer, cycle)` is called once
+    /// per overflow, in that order (the sound FIFOs pop one sample per overflow, and one long
+    /// tick may cover several). Returns the bit set of timers that overflowed.
+    pub fn run_until(
+        &mut self,
+        now: u64,
+        irq: &mut Interrupts,
+        mut on_overflow: impl FnMut(usize, u64),
+    ) -> u8 {
         let mut overflowed = 0u8;
         loop {
             let at = self.next_event();
             if at > now {
                 return overflowed;
             }
+            let mut at_this_cycle = 0u8;
             for i in 0..TIMER_COUNT {
                 if self.timers[i].overflow_cycle(i) == Some(at) {
                     let t = &mut self.timers[i];
                     t.counter = t.reload;
                     t.base = at;
-                    overflowed |= self.overflow(i, at, irq);
+                    at_this_cycle |= self.overflow(i, at, irq);
                 }
             }
+            for i in 0..TIMER_COUNT {
+                if at_this_cycle & (1 << i) != 0 {
+                    on_overflow(i, at);
+                }
+            }
+            overflowed |= at_this_cycle;
         }
     }
 
@@ -238,8 +251,10 @@ impl ReferenceTimers {
         }
     }
 
-    /// One system clock cycle; `now` is the cycle that just completed.
-    pub fn step_cycle(&mut self, now: u64, irq: &mut Interrupts) {
+    /// One system clock cycle; `now` is the cycle that just completed. Returns the bit set of
+    /// timers that overflowed in it.
+    pub fn step_cycle(&mut self, now: u64, irq: &mut Interrupts) -> u8 {
+        let mut overflowed = 0;
         for i in 0..TIMER_COUNT {
             let c = self.control[i];
             let cascade = i != 0 && c & CNT_CASCADE != 0;
@@ -249,16 +264,17 @@ impl ReferenceTimers {
             self.phase[i] += 1;
             if self.phase[i] == PRESCALERS[(c & CNT_PRESCALER) as usize] {
                 self.phase[i] = 0;
-                self.increment(i, now, irq);
+                overflowed |= self.increment(i, now, irq);
             }
         }
+        overflowed
     }
 
-    fn increment(&mut self, i: usize, now: u64, irq: &mut Interrupts) {
+    fn increment(&mut self, i: usize, now: u64, irq: &mut Interrupts) -> u8 {
         let (value, wrapped) = self.counter[i].overflowing_add(1);
         self.counter[i] = value;
         if !wrapped {
-            return;
+            return 0;
         }
         self.counter[i] = self.reload[i];
         if self.control[i] & CNT_IRQ != 0 {
@@ -269,8 +285,9 @@ impl ReferenceTimers {
             && self.control[next] & CNT_START != 0
             && self.control[next] & CNT_CASCADE != 0
         {
-            self.increment(next, now, irq);
+            return (1 << i) | self.increment(next, now, irq);
         }
+        1 << i
     }
 }
 
@@ -295,6 +312,19 @@ mod tests {
         }
     }
 
+    /// The sound FIFOs pop one sample per overflow, so a long tick covering several overflows
+    /// must report each one with its own cycle (cascades at the same cycle, lower timer first).
+    #[test]
+    fn every_overflow_is_reported_with_its_cycle() {
+        let mut t = Timers::new();
+        let mut irq = Interrupts::new();
+        start(&mut t, 0, 0xFFF0, 0, 0); // overflows at 16, 32, 48, ...
+        start(&mut t, 1, 0xFFFE, CNT_CASCADE, 0); // overflows on every second timer-0 overflow
+        let mut seen = Vec::new();
+        t.run_until(64, &mut irq, |timer, at| seen.push((timer, at)));
+        assert_eq!(seen, [(0, 16), (0, 32), (1, 32), (0, 48), (0, 64), (1, 64)]);
+    }
+
     #[test]
     fn counter_reads_around_an_overflow_and_reload() {
         let mut t = Timers::new();
@@ -302,10 +332,10 @@ mod tests {
         start(&mut t, 0, 0xFFF0, CNT_IRQ, 0);
         // 16 ticks to overflow at cycle 16.
         assert_eq!(t.next_event(), 16);
-        t.run_until(15, &mut irq);
+        t.run_until(15, &mut irq, |_, _| {});
         assert_eq!(t.counter(0, 15), 0xFFFF, "cycle before the overflow");
         assert_eq!(irq.if_, 0);
-        t.run_until(16, &mut irq);
+        t.run_until(16, &mut irq, |_, _| {});
         assert_eq!(t.counter(0, 16), 0xFFF0, "reloaded at the overflow cycle");
         assert_eq!(irq.if_, Irq::Timer0.bit());
         assert_eq!(t.next_event(), 32);
@@ -353,7 +383,7 @@ mod tests {
         start(&mut t, 1, 0xFFFD, CNT_CASCADE | CNT_IRQ, 0);
         start(&mut t, 2, 0, CNT_CASCADE, 0);
         assert_eq!(t.next_event(), 2, "cascaded timers schedule nothing");
-        let flags = t.run_until(6, &mut irq);
+        let flags = t.run_until(6, &mut irq, |_, _| {});
         assert_eq!(flags, 0b011);
         assert_eq!(t.counter(1, 6), 0xFFFD);
         assert_eq!(t.counter(2, 6), 1);
@@ -371,7 +401,7 @@ mod tests {
         start(&mut t, 0, 0xFFFC, CNT_IRQ, 0);
         start(&mut t, 1, 0xFFFC, CNT_IRQ, 0);
         start(&mut t, 2, 0xFFFF, CNT_CASCADE | CNT_IRQ, 0);
-        t.run_until(4, &mut irq);
+        t.run_until(4, &mut irq, |_, _| {});
         assert_eq!(
             irq.if_,
             Irq::Timer0.bit() | Irq::Timer1.bit() | Irq::Timer2.bit()
@@ -409,7 +439,7 @@ mod tests {
                 now += 1;
                 reference.step_cycle(now, &mut irq_b);
             }
-            lazy.run_until(now, &mut irq_a);
+            lazy.run_until(now, &mut irq_a, |_, _| {});
             for i in 0..TIMER_COUNT {
                 assert_eq!(
                     lazy.counter(i, now),

@@ -7,6 +7,7 @@
 //! background renderer, modes 0-5 (phase G6); every `STAND-IN(phase N)` is replaced by the phase
 //! named in its tag.
 
+mod apu;
 mod bios;
 pub mod bus;
 pub mod cartridge;
@@ -320,8 +321,24 @@ impl Gba {
         self.bus.set_keys(self.keys.0);
     }
 
-    /// Append interleaved stereo samples. STAND-IN(phase 9): there is no audio yet.
-    pub fn drain_audio(&mut self, _out: &mut Vec<f32>) {}
+    /// Append the interleaved stereo f32 samples (left, right, left, ...) produced since the
+    /// last call, at the rate set by [`Gba::set_sample_rate`] (default 48000 Hz). At most one
+    /// second is kept if the frontend never drains.
+    pub fn drain_audio(&mut self, out: &mut Vec<f32>) {
+        self.bus.drain_audio(out);
+    }
+
+    /// Output sample rate of [`Gba::drain_audio`] (clamped to 8000-192000 Hz). Does not affect
+    /// emulation.
+    pub fn set_sample_rate(&mut self, rate: u32) {
+        self.bus.apu.set_sample_rate(rate);
+    }
+
+    /// Debugging aid: bit i set mutes PSG channel i+1 (bits 0-3) or FIFO A/B (bits 4/5).
+    /// Does not affect emulation.
+    pub fn set_muted_channels(&mut self, mask: u8) {
+        self.bus.apu.set_muted_channels(mask);
+    }
 
     /// The raw battery backup bytes, exactly the chip size (32768 SRAM, 65536/131072 Flash,
     /// 512/8192 EEPROM). `None` without a backup chip, or while an EEPROM's size is still unknown

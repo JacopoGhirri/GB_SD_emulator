@@ -47,6 +47,7 @@
 //! The PPU (`ppu/`) owns palette RAM, VRAM, OAM and the LCD registers 0x000-0x057; this file
 //! still decides their mirrors, widths and register masks, then forwards to it.
 
+use crate::apu::{self, Apu};
 use crate::cartridge::{BackupMemory, Cartridge};
 use crate::dma::{self, Dma, UnitEnd};
 use crate::interrupts::{Interrupts, Irq};
@@ -244,6 +245,8 @@ pub struct Bus {
     keypad: Keypad,
     timers: Timers,
     pub(crate) dma: Dma,
+    /// Sound: owns the registers 0x060-0x0A7 (PSG, control, wave RAM, FIFOs).
+    pub(crate) apu: Apu,
     power: Power,
     /// The most recently fetched opcode (Thumb: the halfword in both halves): what unmapped
     /// reads return. STAND-IN(phase 12): GBATEK's per-region Thumb variants (BIOS/OAM/IWRAM mix
@@ -295,6 +298,7 @@ impl Bus {
             keypad: Keypad::new(),
             timers: Timers::new(),
             dma: Dma::new(),
+            apu: Apu::new(),
             power: Power::Running,
             open_bus: 0,
             // Set to the documented after-boot value by `bios::set_boot_latch` once the CPU has
@@ -321,6 +325,19 @@ impl Bus {
 
     pub fn cycles(&self) -> u64 {
         self.cycles
+    }
+
+    /// RegisterRamReset's sound flag: every sound register, wave RAM and both FIFOs back to
+    /// power-on state.
+    pub(crate) fn reset_sound(&mut self) {
+        self.apu.run_until(self.cycles);
+        self.apu.reset_registers();
+    }
+
+    /// Bring the sound output up to the current cycle and append it to `out`.
+    pub fn drain_audio(&mut self, out: &mut Vec<f32>) {
+        self.apu.run_until(self.cycles);
+        self.apu.drain_audio(out);
     }
 
     pub fn set_keys(&mut self, keys: u16) {
@@ -406,7 +423,14 @@ impl Bus {
         if let Some(reference) = self.reference.as_mut() {
             for _ in 0..cycles {
                 self.cycles += 1;
-                reference.step_cycle(self.cycles, &mut self.interrupts);
+                let overflowed = reference.step_cycle(self.cycles, &mut self.interrupts);
+                self.apu.run_until(self.cycles);
+                for timer in 0..TIMER_COUNT {
+                    if overflowed & (1 << timer) != 0 {
+                        let refill = self.apu.timer_overflow(timer);
+                        self.dma.request_fifo(refill);
+                    }
+                }
                 // The PPU's events are exact by construction; checking every cycle keeps the
                 // reference independent of the horizon.
                 self.ppu
@@ -426,8 +450,18 @@ impl Bus {
     }
 
     fn run_events(&mut self) {
-        // Phase G9 hook: the returned overflow bits will clock the sound FIFOs.
-        let _overflowed = self.timers.run_until(self.cycles, &mut self.interrupts);
+        // Each overflow of timer 0/1 pops a sample from the FIFOs that follow it; the APU first
+        // catches up to that cycle so the new sample starts at the right mix tick.
+        let apu = &mut self.apu;
+        let mut refill = 0;
+        self.timers
+            .run_until(self.cycles, &mut self.interrupts, |timer, at| {
+                apu.run_until(at);
+                refill |= apu.timer_overflow(timer);
+            });
+        self.apu.run_until(self.cycles);
+        // The refill DMA runs at the next instruction boundary, like every other DMA here.
+        self.dma.request_fifo(refill);
         self.ppu
             .run_until(self.cycles, &mut self.interrupts, &mut self.dma);
         self.reschedule();
@@ -438,7 +472,11 @@ impl Bus {
         if self.reference.is_some() {
             return;
         }
-        self.next_event = self.timers.next_event().min(self.ppu.next_event());
+        self.next_event = self
+            .timers
+            .next_event()
+            .min(self.ppu.next_event())
+            .min(self.apu.next_event());
     }
 
     /// Cycles for one access (GBATEK "Address Bus Width and CPU Read/Write Access Widths"):
@@ -776,6 +814,7 @@ impl Bus {
             let half = match self.io_read16(off) {
                 Some(v) => v,
                 None if off < LCD_REGS_END => self.ppu.reg(off),
+                None if apu::owns(off) => self.apu.debug_reg(off),
                 None if (off as usize) < IO_SIZE => self.io_half(off),
                 None => 0,
             };
@@ -826,6 +865,7 @@ impl Bus {
             REG_IE => self.interrupts.ie,
             REG_IF => self.interrupts.if_,
             REG_IME => self.interrupts.ime,
+            o if apu::owns(o) => self.apu.read_reg(o),
             o if Self::timer_reg(o).is_some() => {
                 let (index, high) = Self::timer_reg(o)?;
                 self.timer_read(index, high)
@@ -904,6 +944,11 @@ impl Bus {
                 if lanes & 0xFF00 != 0 {
                     self.write_haltcnt(value);
                 }
+            }
+            o if apu::owns(o) => {
+                // Register changes take effect from the next mix tick.
+                self.apu.run_until(now);
+                self.apu.write_reg(o, value, lanes & info.write_mask);
             }
             o if dma::cnt_h_channel(o).is_some() => {
                 if let Some(n) = dma::cnt_h_channel(o) {
@@ -1077,7 +1122,7 @@ impl Bus {
     /// Post-BIOS register values that GBATEK documents (`bios::post_boot_io`).
     pub(crate) fn set_post_boot_io(&mut self, postflg: u8, soundbias: u16) {
         self.io[REG_POSTFLG as usize] = postflg;
-        self.set_io_half(REG_SOUNDBIAS, soundbias);
+        self.apu.write_reg(REG_SOUNDBIAS, soundbias, 0xFFFF);
     }
 
     pub fn save_state(&self, w: &mut StateWriter) {
@@ -1090,6 +1135,7 @@ impl Bus {
         self.keypad.save_state(w);
         self.timers.save_state(w);
         self.dma.save_state(w);
+        self.apu.save_state(w);
         w.bool(self.power == Power::Halted);
         w.u32(self.open_bus);
         w.u32(self.bios_latch);
@@ -1109,6 +1155,7 @@ impl Bus {
         self.keypad.load_state(r)?;
         self.timers.load_state(r)?;
         self.dma.load_state(r)?;
+        self.apu.load_state(r)?;
         self.power = if r.bool()? {
             Power::Halted
         } else {
