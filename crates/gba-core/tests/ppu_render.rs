@@ -4,63 +4,23 @@
 
 mod common;
 
-use common::asm::{Asm, RomBuilder};
-use common::{run_gba_until_idle, Outcome};
+use common::asm::Asm;
+use common::scene::*;
 use gba_core::ppu::render::rgb;
-use gba_core::{Cartridge, Gba, GbaConfig, SCREEN_WIDTH};
+use gba_core::Gba;
 
-const DISPCNT: u32 = 0x0400_0000;
-const BG0CNT: u32 = 0x0400_0008;
-const BG1CNT: u32 = 0x0400_000A;
-const BG2CNT: u32 = 0x0400_000C;
 const BG1HOFS: u32 = 0x0400_0014;
 const BG1VOFS: u32 = 0x0400_0016;
 const BG2PA: u32 = 0x0400_0020;
 const BG2PD: u32 = 0x0400_0026;
 const BG2X: u32 = 0x0400_0028;
-const PALETTE: u32 = 0x0500_0000;
-const VRAM: u32 = 0x0600_0000;
 
-const BG0_ON: u16 = 1 << 8;
-const BG1_ON: u16 = 1 << 9;
-const BG2_ON: u16 = 1 << 10;
 const FRAME_1: u16 = 1 << 4;
 const FORCED_BLANK: u16 = 1 << 7;
 
-const RED: u16 = 0x001F;
-const GREEN: u16 = 0x03E0;
-const BLUE: u16 = 0x7C00;
-const BACKDROP: u16 = 0x4210; // mid grey
-
-/// Assemble `scene`, run it to its idle loop, then two full frames.
-fn render(scene: impl FnOnce(&mut Asm)) -> Gba {
-    let mut asm = Asm::new();
-    asm.store16(PALETTE, BACKDROP);
-    scene(&mut asm);
-    asm.idle();
-    let rom = RomBuilder::new().program(asm).build();
-    let mut gba = Gba::new(Cartridge::from_bytes(rom).unwrap(), GbaConfig::default());
-    match run_gba_until_idle(&mut gba, 10) {
-        Outcome::Idle { .. } => {}
-        Outcome::Hang { snapshot, .. } => panic!("scene did not finish: {}", snapshot.trace_line()),
-    }
-    gba.run_frame();
-    gba.run_frame();
-    gba
-}
-
-fn px(gba: &Gba, x: usize, y: usize) -> u32 {
-    gba.framebuffer()[y * SCREEN_WIDTH + x]
-}
-
-fn words(bytes: &[u8]) -> u32 {
-    assert_eq!(bytes.len() % 4, 0);
-    (bytes.len() / 4) as u32
-}
-
 #[test]
 fn mode3_solid_colour_with_single_pixels() {
-    let gba = render(|a| {
+    let gba = render("g6_mode3", |a| {
         let fill = a.data(&[0x1F, 0x00, 0x1F, 0x00]); // two red pixels
         a.dma3_copy(fill, VRAM, 240 * 160 / 2, true);
         a.store16(VRAM + 2 * (5 * 240 + 10), GREEN);
@@ -76,17 +36,24 @@ fn mode3_solid_colour_with_single_pixels() {
 /// Mode 4: line 0 of frame 0 holds palette indices 0..239, frame 1 the reverse. Palette entry
 /// i is the 15-bit colour i (red = i & 31, green = i >> 5).
 fn mode4_scene(frame1: bool) -> Gba {
-    render(|a| {
-        let ramp: Vec<u8> = (0..240u32).map(|x| x as u8).collect();
-        let reverse: Vec<u8> = (0..240u32).map(|x| (239 - x) as u8).collect();
-        let pal: Vec<u8> = (0..256u16).flat_map(|i| i.to_le_bytes()).collect();
-        let (r, v, p) = (a.data(&ramp), a.data(&reverse), a.data(&pal));
-        a.dma3_copy(p, PALETTE, words(&pal), false);
-        a.store16(PALETTE, BACKDROP); // entry 0 is the backdrop again
-        a.dma3_copy(r, VRAM, 60, false);
-        a.dma3_copy(v, VRAM + 0xA000, 60, false);
-        a.store16(DISPCNT, 4 | BG2_ON | if frame1 { FRAME_1 } else { 0 });
-    })
+    render(
+        if frame1 {
+            "g6_mode4_frame1"
+        } else {
+            "g6_mode4"
+        },
+        |a| {
+            let ramp: Vec<u8> = (0..240u32).map(|x| x as u8).collect();
+            let reverse: Vec<u8> = (0..240u32).map(|x| (239 - x) as u8).collect();
+            let pal: Vec<u8> = (0..256u16).flat_map(|i| i.to_le_bytes()).collect();
+            let (r, v, p) = (a.data(&ramp), a.data(&reverse), a.data(&pal));
+            a.dma3_copy(p, PALETTE, words(&pal), false);
+            a.store16(PALETTE, BACKDROP); // entry 0 is the backdrop again
+            a.dma3_copy(r, VRAM, 60, false);
+            a.dma3_copy(v, VRAM + 0xA000, 60, false);
+            a.store16(DISPCNT, 4 | BG2_ON | if frame1 { FRAME_1 } else { 0 });
+        },
+    )
 }
 
 #[test]
@@ -103,14 +70,6 @@ fn mode4_palette_gradient_and_frame_select() {
     assert_eq!(px(&gba, 239, 0), rgb(BACKDROP));
 }
 
-/// A 4 bpp tile whose row 0 has colour indices 1..8 from left to right and whose other rows
-/// are all index 9.
-fn ramp_tile_4bpp() -> Vec<u8> {
-    let mut t = vec![0x21, 0x43, 0x65, 0x87];
-    t.extend(std::iter::repeat_n(0x99, 28));
-    t
-}
-
 /// Palette bank 2 (entries 32..47): entry 32 + i = colour i * 2 (distinct reds).
 fn bank2_palette(a: &mut Asm) {
     for i in 1..16u16 {
@@ -122,7 +81,7 @@ fn bank2_palette(a: &mut Asm) {
 fn text_bg_tiles_flips_palette_bank_and_scroll() {
     // BG1: 4 bpp, char base 0, screen base 8 (0x4000), 256x256. Tile 1 = ramp tile. Map row 0:
     // (0,0) tile 1 bank 2, (1,0) tile 1 h-flipped, (0,1) tile 1 v-flipped. HOFS = 4, VOFS = 0.
-    let gba = render(|a| {
+    let gba = render("g6_text_flips_scroll", |a| {
         let t = a.data(&ramp_tile_4bpp());
         a.dma3_copy(t, VRAM + 32, 8, false);
         bank2_palette(a);
@@ -155,7 +114,7 @@ fn text_bg_tiles_flips_palette_bank_and_scroll() {
 fn text_bg_8bpp_and_512_wide_map() {
     // BG0: 8 bpp, char base 0, screen base 16 (0x8000), 512x256. Tile 1 (64 bytes at 0x40):
     // index = column + 1. SC0 (0,0) = tile 1; SC1 (0,0) = tile 1 h-flipped. HOFS = 252.
-    let gba = render(|a| {
+    let gba = render("g6_text_8bpp_wide", |a| {
         let tile: Vec<u8> = (0..64u8).map(|i| i % 8 + 1).collect();
         let t = a.data(&tile);
         a.dma3_copy(t, VRAM + 64, 16, false);
@@ -178,7 +137,7 @@ fn text_bg_8bpp_and_512_wide_map() {
 /// Mode 1, BG2 affine 128x128, char base 0, screen base 8 (0x4000). Tile 1 is 8 bpp with index
 /// = y * 8 + x + 1 (1..64); map byte (0,0) = 1, everything else tile 0 (empty).
 fn affine_scene(pa_pd: u16, wrap: bool) -> Gba {
-    render(|a| {
+    render(&format!("g6_affine_{pa_pd:x}_{wrap}"), |a| {
         let tile: Vec<u8> = (0..64u8).map(|i| i + 1).collect();
         let t = a.data(&tile);
         a.dma3_copy(t, VRAM + 64, 16, false);
@@ -225,12 +184,19 @@ fn affine_bg_identity_scaling_and_wrap() {
 
 /// Mode 5: 160x128, frame 0 pixel (0,0) red and (159,127) green; frame 1 pixel (0,0) blue.
 fn mode5_scene(frame1: bool) -> Gba {
-    render(|a| {
-        a.store16(VRAM, RED);
-        a.store16(VRAM + 2 * (127 * 160 + 159), GREEN);
-        a.store16(VRAM + 0xA000, BLUE);
-        a.store16(DISPCNT, 5 | BG2_ON | if frame1 { FRAME_1 } else { 0 });
-    })
+    render(
+        if frame1 {
+            "g6_mode5_frame1"
+        } else {
+            "g6_mode5"
+        },
+        |a| {
+            a.store16(VRAM, RED);
+            a.store16(VRAM + 2 * (127 * 160 + 159), GREEN);
+            a.store16(VRAM + 0xA000, BLUE);
+            a.store16(DISPCNT, 5 | BG2_ON | if frame1 { FRAME_1 } else { 0 });
+        },
+    )
 }
 
 #[test]
@@ -247,7 +213,7 @@ fn mode5_frames_and_backdrop_outside_160x128() {
 
 /// Two solid 4 bpp layers: BG0 red, BG1 green, with the given priorities.
 fn priority_scene(prio0: u16, prio1: u16) -> Gba {
-    render(|a| {
+    render(&format!("g6_priority_{prio0}{prio1}"), |a| {
         let solid = a.data(&[0x11; 32]);
         a.dma3_copy(solid, VRAM + 32, 8, false);
         a.store16(PALETTE + 2, RED);
@@ -278,12 +244,12 @@ fn bg_priority_then_bg_number() {
 
 #[test]
 fn forced_blank_is_white_and_a_disabled_layer_shows_the_backdrop() {
-    let gba = render(|a| {
+    let gba = render("g6_forced_blank", |a| {
         a.store16(VRAM, RED);
         a.store16(DISPCNT, 3 | BG2_ON | FORCED_BLANK);
     });
     assert_eq!(px(&gba, 0, 0), 0x00FF_FFFF);
-    let gba = render(|a| {
+    let gba = render("g6_bg_disabled", |a| {
         a.store16(VRAM, RED);
         a.store16(DISPCNT, 3);
     });

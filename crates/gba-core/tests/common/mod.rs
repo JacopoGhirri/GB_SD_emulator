@@ -10,6 +10,7 @@
 #![allow(dead_code)] // each test binary uses a different subset
 
 pub mod asm;
+pub mod scene;
 
 use std::fs;
 use std::path::PathBuf;
