@@ -156,9 +156,16 @@ Owner GBA ROM 1 headless at 4.6x real time; the Deck is slower, unmeasured).
 - Owner GBA ROM 2's RTC absence is expected behaviour until G10, not a bug.
 - Instant Flash erase/program (G5 decision 1) did not trouble either game's save.
 
-## Owner gate (open)
-- [ ] Owner plays owner GBA ROM 1 (and owner GBA ROM 2) on the **Deck** (the desktop path was driven by the agent, above): boot, play,
-      save in game, quit,
-      relaunch, continue; paste the messages of `./gb-sdl 2>&1 | tee session.txt` (Konsole, Desktop Mode) here
-      (owner-reported). The packaged `run.sh` keeps no log of a normal session.
-- [ ] Owner approves the replay screenshots (or records own replays with `gb-sdl --record`).
+## Owner gate (closed 2026-11-28)
+- [x] **Owner-reported, 2026-11-28, Steam Deck:** the package from `release/gb-sdl-deck/` (binary with the
+      warning fix, `run.sh`, owner GBA ROMs 1 and 2 in `games/`, existing `config.ini` and saves kept) copied over the
+      existing Deck folder; the existing Steam shortcut was not changed. "Checked every item and it worked fine":
+      list with the `GBA` tags, owner GBA ROM 1 new game, save in game, Start+Select to the list, Continue, L1/R1 open the
+      HELP screen, Start+Select in Game Mode, normal speed, a Game Boy game unchanged, owner GBA ROM 2; "confirmed no
+      regressions on GBC games".
+- [x] **Waiver (owner, 2026-11-28):** no Deck `session.txt` is logged. The owner's words: "No need for
+      session.txt if you validate on local linux desktop runs." The agent's Linux desktop runs above (Xvfb,
+      `session1-6.txt`) are the message evidence: no warnings for either game.
+- [x] **Replay screenshots: delegated to the agent by the owner** ("Check the screenshots yourself"), as in G7.
+      All 16 checkpoints (owner GBA ROM 1 400-7600, owner GBA ROM 2 700-11600) were looked at and match their descriptions in the
+      `.hashes` files; owner GBA ROM 2 frame 10900 is the save prompt (the description was corrected).

@@ -174,9 +174,10 @@ in the game window with a built-in font, so there is nothing to install.
   `pad.rewind`, `fast_forward_speed`, `key.fast_forward` or `pad.fast_forward` still loads: those lines are
   ignored (a message is printed). Quick save / quick load (section 10) remain.
 
-## 13. Game Boy Advance games  [desktop smoke-tested headless (phase G8); not yet tried on the Deck]
+## 13. Game Boy Advance games  [owner-confirmed on the Deck 2026-11-28: owner GBA ROMs 1 and 2, saves, L1/R1, Start+Select]
 The same binary, `run.sh`, folder layout and shortcut play `.gba` files: put them in `games/` next to the
-Game Boy ones. Differences from the Game Boy:
+Game Boy ones. Updating an existing Deck folder: copy the new `gb-sdl`, `run.sh` and the games over it (keep your
+`config.ini` and `saves/`), run `chmod +x gb-sdl run.sh` once, and keep the same Steam shortcut. Differences from the Game Boy:
 - **L1 / R1 are the GBA's L and R buttons** in a game (Q / W on a keyboard). In the game list they still
   page up and down.
 - The picture is 240x160, so on the Deck's 1280x800 screen it is scaled 5x (1200x800) with thin bars left

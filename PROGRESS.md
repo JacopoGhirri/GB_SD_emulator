@@ -1,6 +1,6 @@
 # PROGRESS — Game Boy Advance support
 
-**Current phase:** G8 First playable: automated work done, **owner gate open** (play + approve replays). **Last updated:** 2026-11-28.
+**Current phase:** G9 Audio (G8 done, tag `gba-phase-8-done`). **Last updated:** 2026-11-28.
 
 This file is the *current status page*: keep it under about 150 lines. Real command output and long evidence go in
 `docs/log/gba-NN.md` (one file per phase, you create it); this file only summarises and points there. The finished
@@ -35,7 +35,7 @@ Game Boy project's full log (678 lines) is archived at `docs/archive/gb_markdown
 - [x] G5 Backup memory (evidence: `docs/log/gba-05.md`): SRAM, Flash 64/128 K, EEPROM 512 B/8 K; jsmolka save/* pass; `gba-cli --save`
 - [x] G6 PPU I (evidence: `docs/log/gba-06.md`; screenshots owner-approved 2026-11-27): LCD timing, BG modes 0-5, debug dumps; jsmolka bios + ppu pass
 - [x] G7 PPU II (evidence: `docs/log/gba-07.md`; screenshot review delegated by the owner to the agent 2026-11-28): sprites, windows, blending, mosaic
-- [ ] G8 First playable (evidence: `docs/log/gba-08.md`): GBA in `gb-sdl`, owner GBA ROMs 1 + 2 replays; owner gate open
+- [x] G8 First playable (evidence: `docs/log/gba-08.md`; owner-reported on the Deck 2026-11-28, session log waived, replay screenshots delegated): GBA in `gb-sdl`, owner GBA ROMs 1 + 2
 - [ ] G9 Audio
 - [ ] G10 Cartridge RTC (**needed**: owner GBA ROM 2 has one)
 - [ ] G11 Save states
@@ -132,10 +132,9 @@ Change one only with a dated note here saying why.
 ## Owner inputs
 - [x] GBA games (2026-11-28): the ROMs in `roms/`. `owner_gba_1.gba` = OWNER GBA 1, ABDE, Flash 128 K, no RTC;
       `owner_gba_2.gba` = OWNER GBA 2, ABCE, Flash 128 K, cartridge RTC (G10). No game-code table exists.
-- [ ] G8 owner gate: play owner GBA ROMs 1/2 on the **Deck** (save, quit, relaunch, continue; Konsole
-      `./gb-sdl 2>&1 | tee session.txt` output into the log) and approve the agent-scripted replay screenshots.
-      The desktop frontend path (keys incl. L/R, list, saves, SIGTERM flush, recording) was driven by the agent
-      under Xvfb + xdotool (log, "Real-frontend test").
+- [x] G8 owner gate (2026-11-28): Deck play test passed (owner-reported, GBC games unchanged); Deck session log
+      waived; replay screenshots delegated to the agent. The owner prefers that the agent tests everything it can
+      itself (Xvfb + xdotool in WSL, installed by the owner) and asks only for Deck/physical checks.
 - [ ] Whether the owner wants the mGBA test-suite toolchain installed (G12; default: no).
 - [ ] Whether to push commits and tags (always ask).
 
@@ -159,6 +158,5 @@ Change one only with a dated note here saying why.
 - G10: owner GBA ROM 2's RTC (sidecar `.rtc` offset file, as planned).
 
 ## Next (resume here)
-1. G8 owner gate: wait for the owner's Deck play report and replay approval; then tick the gate, tag
-   `gba-phase-8-done`. If the owner finds a bug: reproduce with `gb-sdl --record` + `gba-cli --input`, fix, log.
-2. Then G9 (audio).
+1. Read `docs/phases/gba-09-audio.md` and start G9 (audio). Desktop audio checks can be driven under Xvfb with
+   `SDL_AUDIODRIVER=dummy` / WAV dumps; only listening on the Deck needs the owner.

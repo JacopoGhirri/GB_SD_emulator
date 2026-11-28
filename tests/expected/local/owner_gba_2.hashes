@@ -1,6 +1,6 @@
 # gba-cli run --hash-at values of owner_gba_2.input. Screens: forest intro, title, professor,
-# player sprite, truck text, start menu, "SAVING...", truck after saving. Reviewed by the agent
-# 2026-11-28; owner approval pending (phase G8 gate).
+# player sprite, truck text, "Would you like to save" prompt, "SAVING...", truck after saving.
+# Approved by the agent on the owner's delegation, 2026-11-28 (phase G8 gate).
 700 997aeeb180fe8bde
 1250 726f826817ef8dc0
 2500 fb820f26f314620d

@@ -60,12 +60,15 @@ present, do tasks 1-4 and 8 only, then ask.
 - Windows Smart App Control, WSL: use the documented build environment.
 
 ## Gate (definition of done)
-- [ ] Owner named at least one game; each named game boots, reaches interactive play, and can **save and reload**
+- [x] Owner named at least one game; each named game boots, reaches interactive play, and can **save and reload**
       (**owner-reported**, with the Deck session's messages logged: `./gb-sdl 2>&1 | tee session.txt` from Konsole,
       contents into `docs/log/gba-08.md`. *2026-11-28: `gb_log.txt` came from an older launcher; the packaged
-      `run.sh` keeps no log of a normal session, only `last_error.txt` after a failure.*)
-- [ ] At least one recorded replay with owner-approved hashes passes in `gba_local.rs`; replay twice gives identical
-      hashes (determinism).
+      `run.sh` keeps no log of a normal session, only `last_error.txt` after a failure.* **Met 2026-11-28:**
+      Owner GBA ROMs 1 + 2, owner-reported on the Deck; the session log was waived by the owner in favour of the agent's
+      Linux desktop runs; `docs/log/gba-08.md`, "Owner gate".)
+- [x] At least one recorded replay with owner-approved hashes passes in `gba_local.rs`; replay twice gives identical
+      hashes (determinism). *(2026-11-28: owner GBA ROMs 1 and 2 agent-scripted replays; screenshot approval delegated
+      to the agent by the owner; run twice with identical hashes; must-fail control fails.)*
 - [x] No panic or hang over each game's longest replay; `Gba::take_warnings()` output for each game is recorded
       and every item either fixed or explained. *(2026-11-28: none for either game; `docs/log/gba-08.md`.)*
 - [x] Per-game-hack grep over `crates/` (game titles, game codes, `title ==`) shows only header printing, fixtures,
@@ -74,7 +77,7 @@ present, do tasks 1-4 and 8 only, then ask.
       are listed in PROGRESS.md as logged-and-ignored. *(2026-11-28: no game calls one; all logged-and-ignored.)*
 - [x] All earlier ROM gates, Game Boy totals unchanged; fmt, clippy, scoreboard green. *(2026-11-28: 638 passed, 0 failed,
       2 deliberate skips; Game Boy core rows unchanged; `docs/ACCURACY.md`.)*
-- [ ] Docs, log, checklist, `PROGRESS.md`, tag `gba-phase-8-done`.
+- [x] Docs, log, checklist, `PROGRESS.md`, tag `gba-phase-8-done`. *(2026-11-28.)*
 
 ## Out of scope
 Sound, RTC, save states, accuracy beyond what a named game needs, performance work (measured in G12).
