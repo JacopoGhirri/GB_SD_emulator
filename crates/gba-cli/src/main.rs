@@ -100,8 +100,9 @@ struct RunArgs {
     #[arg(long, value_name = "FILE")]
     save: Option<PathBuf>,
 
-    /// After the run, write each background layer alone (bg0-3.png, transparent = magenta) and
-    /// the final frame (composite.png) into this directory.
+    /// After the run, write each background layer alone (bg0-3.png, transparent = magenta), the
+    /// OBJ layer (obj.png, and obj_prio0-3.png per priority), the OBJ window region (objwin.png)
+    /// and the final frame (composite.png) into this directory.
     #[arg(long, value_name = "DIR")]
     dump_layers: Option<PathBuf>,
 
@@ -127,7 +128,7 @@ struct RunArgs {
     #[arg(long, value_name = "FILE")]
     dump_palette: Option<PathBuf>,
 
-    /// After the run, print the sprite attribute table.
+    /// After the run, print the 128 OAM entries decoded and the 32 rotation/scaling groups.
     #[arg(long)]
     dump_oam: bool,
 
@@ -151,8 +152,7 @@ fn parse_bpp(text: &str) -> Result<u8, String> {
 /// The first requested option that needs emulation, with the phase that will provide it.
 /// Pure so it can be unit-tested; `None` means the request is just "print the header".
 fn first_unsupported(args: &RunArgs) -> Option<(&'static str, &'static str)> {
-    let checks: [(bool, &str, &str); 3] = [
-        (args.dump_oam, "--dump-oam", "G7"),
+    let checks: [(bool, &str, &str); 2] = [
         (args.input.is_some(), "--input", "G8"),
         (args.wav.is_some(), "--wav", "G9"),
     ];
@@ -331,6 +331,7 @@ fn dump_request(args: &RunArgs) -> Result<dump::DumpRequest, String> {
             .map(|t| dump::parse_bgmap(t))
             .collect::<Result<_, _>>()?,
         palette: args.dump_palette.clone(),
+        oam: args.dump_oam,
         io: args.dump_io,
         mem: args
             .dump_mem
@@ -539,6 +540,7 @@ mod tests {
             "--dump-palette",
             "p.png",
             "--dump-io",
+            "--dump-oam",
             "--dump-mem",
             "0:4",
         ]);
@@ -596,8 +598,7 @@ mod tests {
 
     #[test]
     fn every_emulation_option_is_reported_with_its_phase() {
-        let cases: [(&[&str], &str, &str); 3] = [
-            (&["--dump-oam"], "--dump-oam", "G7"),
+        let cases: [(&[&str], &str, &str); 2] = [
             (&["--input", "i.txt"], "--input", "G8"),
             (&["--wav", "o.wav"], "--wav", "G9"),
         ];

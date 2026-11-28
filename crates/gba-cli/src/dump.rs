@@ -5,7 +5,7 @@
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
-use gba_core::{DebugImage, Gba};
+use gba_core::{DebugImage, Gba, ObjAttrs, ObjMode};
 
 use crate::image;
 
@@ -93,6 +93,65 @@ pub fn io_table(gba: &Gba) -> String {
     out
 }
 
+/// The decoded OAM, one object per line, then the rotation/scaling groups (PA-PD as signed 8.8
+/// in hex). Objects that are not displayed are marked; pure so it can be unit-tested.
+pub fn oam_table(objs: &[ObjAttrs], groups: &[[i32; 4]]) -> String {
+    let mut out = String::from("OBJ   X    Y   SIZE   MODE  AFFINE    BPP TILE PRI PAL MOS\n");
+    for o in objs {
+        let size = match o.dimensions() {
+            Some((w, h)) => format!("{w}x{h}"),
+            None => "shape3".to_string(),
+        };
+        let mode = match o.mode {
+            ObjMode::Normal => "norm",
+            ObjMode::SemiTransparent => "semi",
+            ObjMode::Window => "win",
+            ObjMode::Prohibited => "prohib",
+        };
+        let transform = if o.affine {
+            format!("g{:<2}{}", o.group, if o.double { " dbl" } else { "" })
+        } else {
+            format!(
+                "{}{}",
+                if o.hflip { "H" } else { "-" },
+                if o.vflip { "V" } else { "-" }
+            )
+        };
+        let _ = write!(
+            out,
+            "{:3} {:4} {:4} {size:<6} {mode:<6}{transform:<9} {:>3} {:4} {:3} {:3} {:>3}",
+            o.index,
+            o.screen_x(),
+            o.screen_y(),
+            if o.bpp8 { 8 } else { 4 },
+            o.tile,
+            o.priority,
+            o.palette,
+            if o.mosaic { "yes" } else { "-" },
+        );
+        if !o.displayed() {
+            out.push_str("  (hidden)");
+        }
+        out.push('\n');
+    }
+    out.push_str("GROUP    PA     PB     PC     PD\n");
+    for (g, p) in groups.iter().enumerate() {
+        let _ = writeln!(
+            out,
+            "{g:5} {:>6} {:>6} {:>6} {:>6}",
+            hex16(p[0]),
+            hex16(p[1]),
+            hex16(p[2]),
+            hex16(p[3])
+        );
+    }
+    out
+}
+
+fn hex16(v: i32) -> String {
+    format!("{:04X}", v as u16)
+}
+
 /// Write `img` scaled up by `scale` (each pixel a square).
 fn write_scaled(path: &Path, img: &DebugImage, scale: usize) -> Result<(), String> {
     let (w, h) = (img.width * scale, img.height * scale);
@@ -118,6 +177,7 @@ pub struct DumpRequest {
     pub tiles_bpp8: bool,
     pub bgmaps: Vec<BgMapRequest>,
     pub palette: Option<PathBuf>,
+    pub oam: bool,
     pub io: bool,
     pub mem: Option<MemRange>,
 }
@@ -143,7 +203,28 @@ pub fn write_dumps(gba: &Gba, req: &DumpRequest) -> Vec<String> {
                     None => println!("BG{bg}: not present in this video mode"),
                 }
             }
-            println!("OBJ layer: not drawn until phase G7");
+            let mut obj_images = vec![(
+                "obj.png".to_string(),
+                "OBJ layer".to_string(),
+                gba.debug_obj_layer(None),
+            )];
+            for p in 0..4u8 {
+                obj_images.push((
+                    format!("obj_prio{p}.png"),
+                    format!("OBJ priority {p}"),
+                    gba.debug_obj_layer(Some(p)),
+                ));
+            }
+            obj_images.push((
+                "objwin.png".to_string(),
+                "OBJ window".to_string(),
+                gba.debug_obj_window(),
+            ));
+            for (file, what, img) in obj_images {
+                let path = dir.join(file);
+                let r = write_image(&path, &img);
+                report(&what, &path, r);
+            }
             let path = dir.join("composite.png");
             let r = image::write_png(&path, gba.framebuffer());
             report("composite", &path, r);
@@ -170,6 +251,12 @@ pub fn write_dumps(gba: &Gba, req: &DumpRequest) -> Vec<String> {
     if let Some(path) = &req.palette {
         // 8x8 pixels per colour: 128x256.
         report("palette", path, write_scaled(path, &gba.debug_palette(), 8));
+    }
+    if req.oam {
+        print!(
+            "{}",
+            oam_table(&gba.debug_oam(), &gba.debug_affine_groups())
+        );
     }
     if req.io {
         print!("{}", io_table(gba));
@@ -235,6 +322,31 @@ mod tests {
         assert_eq!(lines.len(), 2);
         assert!(lines[0].starts_with("03000000: 00 00"));
         assert_eq!(lines[1], "03000010: 00 00 00 00");
+    }
+
+    #[test]
+    fn oam_table_layout() {
+        let objs = vec![
+            // 16x16 affine double-size, group 3, at x 500 (-12), y 20, 8 bpp, tile 512.
+            ObjAttrs::decode(
+                0,
+                20 | 1 << 8 | 1 << 9 | 1 << 13,
+                500 | 3 << 9 | 1 << 14,
+                512,
+            ),
+            // 8x8 hidden, h-flipped, semi-transparent, priority 2, palette 5.
+            ObjAttrs::decode(1, 1 << 9 | 1 << 10, 7 | 1 << 12, 2 << 10 | 5 << 12),
+        ];
+        let text = oam_table(&objs, &[[0x100, -1, 0, 0x80]]);
+        let lines: Vec<&str> = text.lines().collect();
+        assert_eq!(lines.len(), 5, "{text}");
+        assert!(
+            lines[1].starts_with("  0  -12   20 16x16  norm  g3  dbl     8  512"),
+            "{text}"
+        );
+        assert!(lines[2].contains("8x8    semi  H-"), "{text}");
+        assert!(lines[2].ends_with("(hidden)"), "{text}");
+        assert_eq!(lines[4], "    0   0100   FFFF   0000   0080");
     }
 
     #[test]

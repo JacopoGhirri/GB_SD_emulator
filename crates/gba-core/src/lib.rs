@@ -23,6 +23,7 @@ pub use bus::{CYCLES_PER_FRAME, CYCLES_PER_LINE};
 pub use cartridge::{BackupType, Cartridge, CartridgeError, Header, SaveError};
 pub use io::IoReg;
 pub use ppu::debug::{DebugImage, DEBUG_TRANSPARENT};
+pub use ppu::obj::{ObjAttrs, ObjMode};
 pub use state::StateError;
 
 use bus::{Bus, Power};
@@ -271,6 +272,27 @@ impl Gba {
     /// The whole map of a text or affine background, unscrolled.
     pub fn debug_bg_map(&self, bg: usize) -> Option<DebugImage> {
         self.bus.ppu.debug_bg_map(bg)
+    }
+
+    /// The OBJ layer alone (all priorities, or only `priority`); transparent pixels are
+    /// [`DEBUG_TRANSPARENT`].
+    pub fn debug_obj_layer(&self, priority: Option<u8>) -> DebugImage {
+        self.bus.ppu.debug_obj_layer(priority)
+    }
+
+    /// The OBJ window region (white) made by OBJ-window objects.
+    pub fn debug_obj_window(&self) -> DebugImage {
+        self.bus.ppu.debug_obj_window()
+    }
+
+    /// The 128 decoded OAM entries.
+    pub fn debug_oam(&self) -> Vec<ObjAttrs> {
+        self.bus.ppu.debug_oam()
+    }
+
+    /// PA, PB, PC, PD of the 32 rotation/scaling groups (signed 8.8).
+    pub fn debug_affine_groups(&self) -> Vec<[i32; 4]> {
+        self.bus.ppu.debug_affine_groups()
     }
 
     /// All of VRAM as an atlas of 8x8 tiles (see `Ppu::debug_tiles`).

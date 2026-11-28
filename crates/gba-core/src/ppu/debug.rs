@@ -3,8 +3,10 @@
 //!
 //! A layer view renders all 160 lines from the registers as they are *now* (affine layers start
 //! from BGxX/BGxY and step by PB/PD per line), so per-line effects made by HBlank DMA or IRQs are
-//! not reproduced; the composite (the real framebuffer) shows those.
+//! not reproduced; the composite (the real framebuffer) shows those. Likewise vertical mosaic on
+//! an affine layer is not latched here.
 
+use super::obj::{ObjAttrs, AFFINE_GROUPS, OBJ_COUNT};
 use super::render::{bg_kind, rgb, BgKind, TRANSPARENT};
 use super::{sign_extend_28, Ppu, VRAM_SIZE};
 use crate::io;
@@ -140,6 +142,54 @@ impl Ppu {
             height,
             pixels,
         }
+    }
+
+    /// The OBJ layer alone at screen size, from OAM and the registers as they are now. With
+    /// `priority` set, only object pixels of that priority are shown. OBJ-window objects are not
+    /// drawn here (see [`Ppu::debug_obj_window`]). Shown whether or not DISPCNT enables objects.
+    pub fn debug_obj_layer(&self, priority: Option<u8>) -> DebugImage {
+        let ctx = self.obj_context();
+        let mut pixels = Vec::with_capacity(SCREEN_WIDTH * SCREEN_HEIGHT);
+        for y in 0..SCREEN_HEIGHT {
+            let line = self.obj_line(y as i32, &ctx);
+            pixels.extend((0..SCREEN_WIDTH).map(|x| {
+                if priority.is_some_and(|p| p != line.priority[x]) {
+                    DEBUG_TRANSPARENT
+                } else {
+                    to_rgb_or_marker(line.color[x])
+                }
+            }));
+        }
+        DebugImage {
+            width: SCREEN_WIDTH,
+            height: SCREEN_HEIGHT,
+            pixels,
+        }
+    }
+
+    /// The OBJ window region (white) made by OBJ-window objects; black elsewhere.
+    pub fn debug_obj_window(&self) -> DebugImage {
+        let ctx = self.obj_context();
+        let mut pixels = Vec::with_capacity(SCREEN_WIDTH * SCREEN_HEIGHT);
+        for y in 0..SCREEN_HEIGHT {
+            let line = self.obj_line(y as i32, &ctx);
+            pixels.extend(line.window.iter().map(|&w| if w { 0x00FF_FFFF } else { 0 }));
+        }
+        DebugImage {
+            width: SCREEN_WIDTH,
+            height: SCREEN_HEIGHT,
+            pixels,
+        }
+    }
+
+    /// All 128 decoded OAM entries.
+    pub fn debug_oam(&self) -> Vec<ObjAttrs> {
+        (0..OBJ_COUNT).map(|i| self.obj_attrs(i)).collect()
+    }
+
+    /// PA, PB, PC, PD of all 32 rotation/scaling groups.
+    pub fn debug_affine_groups(&self) -> Vec<[i32; 4]> {
+        (0..AFFINE_GROUPS).map(|g| self.affine_group(g)).collect()
     }
 
     /// The 512 palette colours as a 16x32 image: rows 0-15 BG palettes, rows 16-31 OBJ.
