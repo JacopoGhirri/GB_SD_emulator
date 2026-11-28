@@ -1,5 +1,4 @@
 //! Minimal 16-bit stereo PCM WAV writer (no dependency needed for a 44-byte header).
-#![allow(dead_code)] // first used by --wav in phase G9
 
 /// Encode interleaved stereo f32 samples (-1.0..=1.0, clipped) as a RIFF/WAVE file.
 pub fn encode(samples: &[f32], sample_rate: u32) -> Vec<u8> {

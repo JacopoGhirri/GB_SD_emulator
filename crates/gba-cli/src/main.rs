@@ -4,9 +4,8 @@
 //! Phase G2: `--frames`, `--max-instructions`, `--trace` and `--expect-reg` work; phase G5 adds
 //! `--save` (load the battery backup before the run, write it atomically after); phase G6 adds
 //! screenshots, `--compare`, frame hashes and the debug dumps (`dump.rs`); phase G8 adds `--input`
-//! (replay an input script recorded with `gb-sdl --record`). Every option that needs
-//! a later phase exits with code 2 and a message naming that phase. The CLI never prints made-up
-//! results.
+//! (replay an input script recorded with `gb-sdl --record`); phase G9 adds `--wav` (the audio of
+//! the run as a 48 kHz 16-bit stereo WAV). The CLI never prints made-up results.
 
 mod dump;
 mod image;
@@ -25,7 +24,8 @@ use gba_core::{BackupType, Bios, Cartridge, Gba, GbaConfig};
 /// Exit codes. Distinct values make failures easy to tell apart in scripts and CI.
 const EXIT_OK: u8 = 0;
 const EXIT_FAILED: u8 = 1;
-const EXIT_UNSUPPORTED: u8 = 2;
+/// Sample rate of `--wav` files.
+const WAV_RATE: u32 = 48_000;
 
 #[derive(Parser)]
 #[command(
@@ -151,16 +151,6 @@ fn parse_bpp(text: &str) -> Result<u8, String> {
     }
 }
 
-/// The first requested option that needs emulation, with the phase that will provide it.
-/// Pure so it can be unit-tested; `None` means the request is just "print the header".
-fn first_unsupported(args: &RunArgs) -> Option<(&'static str, &'static str)> {
-    let checks: [(bool, &str, &str); 1] = [(args.wav.is_some(), "--wav", "G9")];
-    checks
-        .into_iter()
-        .find(|(requested, _, _)| *requested)
-        .map(|(_, option, phase)| (option, phase))
-}
-
 fn backup_name(kind: BackupType) -> &'static str {
     match kind {
         BackupType::None => "none",
@@ -207,6 +197,7 @@ fn emulate(
     args: &RunArgs,
     check: Option<&RegCheck>,
     script: Option<&InputScript>,
+    audio: &mut Vec<f32>,
 ) -> Result<u8, String> {
     let frame_limit = args.frames;
     let instruction_limit = args.max_instructions;
@@ -230,6 +221,10 @@ fn emulate(
         while frames_seen < done {
             frames_seen += 1;
             frame_outputs(gba, args, frames_seen)?;
+            // Drained every frame: the core keeps at most one second.
+            if args.wav.is_some() {
+                gba.drain_audio(audio);
+            }
         }
         if let Some(script) = script {
             if keys_for != Some(done) {
@@ -255,6 +250,9 @@ fn emulate(
     }
     if let Some(t) = trace.as_mut() {
         t.flush().map_err(|e| format!("trace: {e}"))?;
+    }
+    if args.wav.is_some() {
+        gba.drain_audio(audio);
     }
     let snapshot = gba.cpu_snapshot();
     println!(
@@ -354,10 +352,6 @@ fn dump_request(args: &RunArgs) -> Result<dump::DumpRequest, String> {
 }
 
 fn run(args: RunArgs) -> ExitCode {
-    if let Some((option, phase)) = first_unsupported(&args) {
-        eprintln!("{option} is not implemented until phase {phase}");
-        return ExitCode::from(EXIT_UNSUPPORTED);
-    }
     let check = match args.expect_reg.as_deref().map(parse_reg_check).transpose() {
         Ok(c) => c,
         Err(e) => {
@@ -382,11 +376,12 @@ fn run(args: RunArgs) -> ExitCode {
         || args.screenshot.is_some()
         || args.compare.is_some()
         || !args.hash_at.is_empty()
-        || !args.screenshot_at.is_empty();
+        || !args.screenshot_at.is_empty()
+        || args.wav.is_some();
     if wants_run && args.frames.is_none() && args.max_instructions.is_none() {
         eprintln!(
-            "--trace, --input, --expect-reg, screenshots, --compare and hashes need a limit: \
-             --frames N or --max-instructions N"
+            "--trace, --input, --expect-reg, screenshots, --compare, hashes and --wav need a \
+             limit: --frames N or --max-instructions N"
         );
         return ExitCode::from(EXIT_FAILED);
     }
@@ -431,6 +426,7 @@ fn run(args: RunArgs) -> ExitCode {
         None => Bios::Hle,
     };
     let mut gba = Gba::new(cart, GbaConfig { bios });
+    gba.set_sample_rate(WAV_RATE);
 
     println!("ROM:          {}", args.rom.display());
     println!("Title:        {}", header.title);
@@ -454,11 +450,26 @@ fn run(args: RunArgs) -> ExitCode {
         }
     }
     let mut code = EXIT_OK;
+    let mut audio = Vec::new();
     if args.frames.is_some() || args.max_instructions.is_some() {
-        match emulate(&mut gba, &args, check.as_ref(), script.as_ref()) {
+        match emulate(&mut gba, &args, check.as_ref(), script.as_ref(), &mut audio) {
             Ok(c) => code = c,
             Err(e) => {
                 eprintln!("{e}");
+                code = EXIT_FAILED;
+            }
+        }
+    }
+    if let Some(path) = &args.wav {
+        let (peak, rms) = wav::level(&audio);
+        match std::fs::write(path, wav::encode(&audio, WAV_RATE)) {
+            Ok(()) => println!(
+                "wav written to {}: {:.2} s, peak {peak:.3}, rms {rms:.4}",
+                path.display(),
+                audio.len() as f32 / 2.0 / WAV_RATE as f32
+            ),
+            Err(e) => {
+                eprintln!("error: writing {}: {e}", path.display());
                 code = EXIT_FAILED;
             }
         }
@@ -532,9 +543,8 @@ mod tests {
     }
 
     #[test]
-    fn plain_run_asks_for_nothing_unsupported() {
-        assert_eq!(first_unsupported(&args(&[])), None);
-        let g2 = args(&[
+    fn every_option_parses() {
+        let a = args(&[
             "--frames",
             "1",
             "--max-instructions",
@@ -543,10 +553,8 @@ mod tests {
             "t.log",
             "--expect-reg",
             "r12=0",
-        ]);
-        assert_eq!(first_unsupported(&g2), None);
-        assert_eq!(first_unsupported(&args(&["--save", "s.sav"])), None);
-        let g6 = args(&[
+            "--save",
+            "s.sav",
             "--bios",
             "b.bin",
             "--screenshot",
@@ -569,8 +577,12 @@ mod tests {
             "--dump-oam",
             "--dump-mem",
             "0:4",
+            "--wav",
+            "o.wav",
         ]);
-        assert_eq!(first_unsupported(&g6), None);
+        assert_eq!(a.frames, Some(1));
+        assert_eq!(a.hash_at, [1, 2]);
+        assert_eq!(a.wav, Some(PathBuf::from("o.wav")));
     }
 
     #[test]
@@ -619,14 +631,6 @@ mod tests {
         );
         for bad in ["r16=0", "x1=0", "r1", "r1=", "r1=0xZZ", "r=1", "r1=-1"] {
             assert!(parse_reg_check(bad).is_err(), "{bad}");
-        }
-    }
-
-    #[test]
-    fn every_emulation_option_is_reported_with_its_phase() {
-        let cases: [(&[&str], &str, &str); 1] = [(&["--wav", "o.wav"], "--wav", "G9")];
-        for (extra, option, phase) in cases {
-            assert_eq!(first_unsupported(&args(extra)), Some((option, phase)));
         }
     }
 }
