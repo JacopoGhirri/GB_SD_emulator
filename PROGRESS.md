@@ -1,7 +1,6 @@
 # PROGRESS — Game Boy Advance support
 
-**Current phase:** G7 PPU II: automated gate met, **owner screenshot review pending** (then tag
-`gba-phase-7-done` and start G8). **Last updated:** 2026-11-28.
+**Current phase:** G8 First playable (G7 done, tag `gba-phase-7-done`). **Last updated:** 2026-11-28.
 
 This file is the *current status page*: keep it under about 150 lines. Real command output and long evidence go in
 `docs/log/gba-NN.md` (one file per phase, you create it); this file only summarises and points there. The finished
@@ -34,7 +33,7 @@ Game Boy project's full log (678 lines) is archived at `docs/archive/gb_markdown
 - [x] G4 DMA and the HLE BIOS (evidence: `docs/log/gba-04.md`): DMA, SWI services, IntrWait; jsmolka bios recorded at t003 (waiver)
 - [x] G5 Backup memory (evidence: `docs/log/gba-05.md`): SRAM, Flash 64/128 K, EEPROM 512 B/8 K; jsmolka save/* pass; `gba-cli --save`
 - [x] G6 PPU I (evidence: `docs/log/gba-06.md`; screenshots owner-approved 2026-11-27): LCD timing, BG modes 0-5, debug dumps; jsmolka bios + ppu pass
-- [ ] G7 PPU II (evidence: `docs/log/gba-07.md`; automated gate met 2026-11-28, owner screenshot review pending): sprites, windows, blending, mosaic
+- [x] G7 PPU II (evidence: `docs/log/gba-07.md`; screenshot review delegated by the owner to the agent 2026-11-28): sprites, windows, blending, mosaic
 - [ ] G8 First playable: GBA in the frontend, real games
 - [ ] G9 Audio
 - [ ] G10 Cartridge RTC (conditional: skipped if no owner game needs it)
@@ -145,6 +144,4 @@ Change one only with a dated note here saying why.
   and Flash-ID decisions (G5 log, decisions 1-2).
 
 ## Next (resume here)
-1. Owner reviews the G7 scene screenshots (and may name a homebrew/test ROM); record it as owner-reported in
-   `docs/log/gba-07.md`, tick the phase checklist, tag `gba-phase-7-done`.
-2. Then read `docs/phases/gba-08-first-playable.md` and start G8 (first ask the owner for their GBA game titles).
+1. Read `docs/phases/gba-08-first-playable.md` and start G8 (first ask the owner for their GBA game titles).

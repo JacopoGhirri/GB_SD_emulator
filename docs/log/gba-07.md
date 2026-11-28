@@ -114,8 +114,23 @@ layers/: bg0-3.png composite.png obj.png obj_prio0-3.png objwin.png
 release `gba-cli run <rom> --frames 10 --screenshot` made one PNG each (outside the repository). The jsmolka
 `ppu/*` and "All tests passed" screens still equal the owner-approved references (`jsmolka_screens`).
 Checked by eye before asking (`g7_shape1`: four horizontal sizes in distinct colours; `g7_mosaic`: 4x4 blocks on
-the BG and the object). **Owner review: pending** (screenshots sent 2026-11-28; the owner may also name a freely
-available homebrew/test ROM to check).
+the BG and the object). **Review delegated by the owner (2026-11-28):** "I do not know what they should look like, look yourself and
+judge, you have my authorization to decide". This is therefore an agent review, *not* owner-reported. No extra
+homebrew ROM named. Reviewed against each scene's design:
+- `g7_shape0/1/2`: four squares 8-64, four wide 16x8-64x32, four tall 8x16-32x64, each in its own colour, with gaps.
+- `g7_affine_zoom2`: a 16x16 box whose top two lines show the dark ramp row and the rest the row-1 colour (8x8
+  texture at 2x).
+- `g7_win0`: red BG everywhere except a grey 10x10 hole at (10, 5).
+- `g7_obj_window`: red BG0 with a green 8x8 square (BG1 through the OBJ window) at (50, 50); the blue sprite colour
+  never shows.
+- `g7_alpha`: a flat brown (15, 10, 7) screen; `g7_brighten`: lighter grey with the original grey 8x8 at the
+  origin (WIN0 without effects).
+- `g7_semi_obj`: blue BG (0, 10, 30) with a red-purple 8x8 blend at (100, 100).
+- `g7_priority_obj1` / `obj2`: the sprite (green) covers BG0 at equal priority, BG0 (blue) wins against sprite
+  priority 2; the red/green pair at x 100 overlaps with red in front.
+- `g7_flips_8bpp`, `g7_mosaic`: the expected small ramps and 4x4 blocks.
+Verdict: **approved**. The screens agree with the pixel assertions, which remain the regression check; no PNGs
+committed (the scene tests already pin the pixels).
 
 ## Gate
 ```
