@@ -1,10 +1,12 @@
 # Accuracy scoreboard
 
-Produced by `scripts/run_all_tests.sh` (run in WSL Ubuntu, rustc 1.100.0, Game Boy test ROMs v7.0 and the pinned GBA test ROMs present) on 2026-11-28 (GBA phase G10: cartridge real-time clock; 9 min 02 s).
+Produced by `scripts/run_all_tests.sh` (run in WSL Ubuntu, rustc 1.100.0, Game Boy test ROMs v7.0 and the pinned GBA test ROMs present) on 2026-11-28 (GBA phase G11: save states; 10 min 58 s).
 A "passed" test in a *recorded* sweep (Mooneye CGB, `cgb_sound`, `dmg_sound`, `acceptance/ppu`) means the recorded
 results did not change; the per-ROM detail is under the table. SKIPPED counts tests that skipped for a missing ROM:
 the two skips are the deliberate missing-ROM tests in `harness_smoke` (Game Boy) and `gba_harness` (GBA).
-The Game Boy rows are unchanged since phase G1 (which added 9 `gb_sdl` unit tests); the rows from `unit: gba_cli` down to `saves` are the GBA work (G7 added `ppu_objects`, `ppu_effects` and 19 unit tests; G8 added `gba_local`, the owner's local GBA replays, 5 `gba_core` and 8 `gb_sdl` unit tests; G9 added `audio_fifo`, `audio_determinism`, the GBA `wav` test, 38 `gba_core` and 1 `gb_sdl` unit tests, and dropped 1 `gba_cli` test with the "not implemented until phase" refusal; G10 added `rtc`, 16 `gba_core` and 6 `gb_sdl` unit tests).
+The Game Boy rows are unchanged since phase G1 (which added 9 `gb_sdl` unit tests); the rows from `unit: gba_cli` down to `saves` are the GBA work (G7 added `ppu_objects`, `ppu_effects` and 19 unit tests; G8 added `gba_local`, the owner's local GBA replays, 5 `gba_core` and 8 `gb_sdl` unit tests; G9 added `audio_fifo`, `audio_determinism`, the GBA `wav` test, 38 `gba_core` and 1 `gb_sdl` unit tests, and dropped 1 `gba_cli` test with the "not implemented until phase" refusal; G10 added `rtc`, 16 `gba_core` and 6 `gb_sdl` unit tests; G11 added the GBA `save_state` row (22 tests, 58 s) and a
+third `gba_local` test, the owner GBA ROM 1 save-state check (34 s); the two rows named `save_state` are the Game Boy one
+(18) and the GBA one (22)).
 
 ```
 suite                               passed  failed ignored  SKIPPED
@@ -38,7 +40,7 @@ cpu_behaviour                            9       0       0        0
 dma                                      2       0       0        0
 fuzzarm                                  5       0       0        0
 gba_harness                              6       0       0        1
-gba_local                                2       0       0        0
+gba_local                                3       0       0        0
 irq_timers                               3       0       0        0
 jsmolka_bios                             1       0       0        0
 jsmolka_cpu                              2       0       0        0
@@ -49,10 +51,11 @@ ppu_objects                              8       0       0        0
 ppu_render                               8       0       0        0
 ppu_timing                               3       0       0        0
 rtc                                      5       0       0        0
+save_state                              22       0       0        0
 saves                                    6       0       0        0
 doc-tests gb_core                        0       0       0        0
 doc-tests gba_core                       0       0       0        0
-TOTAL                                  711       0       0        2
+TOTAL                                  734       0       0        2
 
 per-ROM summaries printed by the sweeps:
   mem_timing
@@ -77,8 +80,10 @@ per-ROM summaries printed by the sweeps:
   mooneye-test-suite/emulator-only/mbc5: 8 passed, 0 failed
   test approved_replays_match ... owner_gb_1: 4 hashes match after 48789 frames
   owner_gb_1.run2: 6 hashes match after 80740 frames
-  test approved_replays_match ... owner_gba_2: 8 hashes match after 11600 frames (33.2 s)
-  owner_gba_1: 8 hashes match after 7600 frames (35.2 s)
+  test a_state_saved_mid_replay_and_loaded_into_a_fresh_console_matches_approved_hashes ... owner_gba_1.state: 5 hashes match after loading a state saved at frame 3800 + 5000 steps (835392 bytes, 33.7 s)
+  test approved_replays_match ... owner_gba_2: 8 hashes match after 11600 frames (35.7 s)
+  owner_gba_1: 8 hashes match after 7600 frames (36.4 s)
+
 ```
 
 ## Game Boy Advance (phases G2-G7: CPU, memory map, I/O, interrupts, timers, DMA, BIOS, backup memory, PPU)
@@ -110,6 +115,7 @@ per-ROM summaries printed by the sweeps:
 | FuzzARM `FuzzARM.gba` (mixed) | **pass** | recorded |
 | Hand-assembled sound ROMs (FIFO ramp via DMA1, timer select, FIFO reset, PSG pitch) | **pass** (every pop on time over 8200 pops; 1048.6 Hz within 1 %) | gated, `audio_fifo` |
 | Audio determinism (two programs, owner GBA ROM 1 when present) | **pass** (bit-identical; drain points do not matter) | gated, `audio_determinism` |
+| Save states: three hand-assembled stress programs at awkward moments, dense scans, damaged/foreign/fuzzed states; owner GBA ROM 1 state mid-replay | **pass** (22 tests; 67 of 68 loader fields caught by the sensitivity check, the 68th cannot differ; owner GBA ROM 1: 5 approved hashes after the load) | gated, `save_state`, `gba_local` |
 
 Not yet run (later phases): jsmolka `nes` (G8; it already shows "All tests passed" headlessly, unrecorded); mGBA
 `video` and `nba-emu/hw-test` (need a devkitARM build; G12 candidates).

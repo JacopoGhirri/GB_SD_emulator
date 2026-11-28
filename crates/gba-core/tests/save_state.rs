@@ -52,6 +52,8 @@ struct Labels {
     after_dma_start: u32,
     /// Inside a flash command sequence (after the first unlock write).
     mid_flash: u32,
+    /// Between the flash's "enter ID mode" and "exit ID mode" commands.
+    in_flash_id_mode: u32,
     /// Inside an RTC read, after a few data bits.
     mid_rtc: u32,
     /// Inside the CPU's bit-by-bit EEPROM answer read.
@@ -152,11 +154,16 @@ fn system_program() -> (Vec<u8>, Labels) {
     a.store16(IO + 0x64, 0x8600); // trigger
     a.store16(IO + 0x68, 0xF040); // channel 2: volume 15, duty 25 %
     a.store16(IO + 0x6C, 0x8700);
-    // Channel 3: one 32-digit bank of noise, full volume; channel 4: noise, decaying envelope.
-    a.store16(IO + 0x70, 0x0080);
-    for i in 0..4 {
-        a.store32(IO + 0x90 + 4 * i, 0x9E3D_7B21_u32.rotate_left(8 * i));
+    // Channel 3: two banks of digits (64-digit mode), full volume. The CPU reaches the bank
+    // that is *not* selected for playback (GBATEK "SOUND3CNT_L"), so select bank 1 to fill
+    // bank 0 and the other way round. Channel 4: noise, decaying envelope.
+    for (select, seed) in [(0x0040, 0x9E3D_7B21_u32), (0x0000, 0x5A17_C3E9)] {
+        a.store16(IO + 0x70, select);
+        for i in 0..4 {
+            a.store32(IO + 0x90 + 4 * i, seed.rotate_left(8 * i));
+        }
     }
+    a.store16(IO + 0x70, 0x00A0); // DAC on, 64 digits, playback from bank 0
     a.store16(IO + 0x72, 0x2000);
     a.store16(IO + 0x74, 0x8400);
     a.store16(IO + 0x78, 0xF200); // SOUND4CNT_L: volume 15, decreasing, step 2
@@ -222,10 +229,20 @@ fn system_program() -> (Vec<u8>, Labels) {
     a.raw(0xE3A0_0201).ldr(1, 0, 0).str(1, 10, 8); // mov r0, #0x10000000
                                                    // With A held (only the "other" machine in the round-trip tests holds it), call SWI Div:
                                                    // a different path through the BIOS, so that machine's history really differs.
+                                                   // It also writes IE (no DMA3 IRQ) and KEYCNT (B selected) differently, and the normal path
+                                                   // writes them back, so the two machines differ in those registers at the moment of a load.
     a.ldrh_off(0, 5, 0x30).tst(0, 1); // KEYINPUT bit 0 = A, 0 when pressed
     let a_released = a.branch_forward(COND_NE);
     a.mov(0, 100).mov(1, 7).swi(0x06);
+    a.raw(0xE284_2C02); // add r2, r4, #0x200
+    a.ldr_const(0, 0x0077).strh(0, 2, 0); // IE without DMA3
+    a.mov(0, 2).strh(0, 5, 0x32); // KEYCNT = B (no IRQ)
+    let to_end = a.branch_forward(0xE);
     a.patch_here(a_released);
+    a.raw(0xE284_2C02); // add r2, r4, #0x200
+    a.ldr_const(0, 0x0877).strh(0, 2, 0); // IE as set up
+    a.mov(0, 0).strh(0, 5, 0x32); // KEYCNT = 0
+    a.patch_here(to_end);
     a.b(top);
     (RomBuilder::new().title("SYSTEM").program(a).build(), labels)
 }
@@ -298,6 +315,7 @@ fn flash_program() -> (Vec<u8>, Labels) {
     a.raw(0xE319_001F); // tst r9, #31 : ID mode in and out
     let no_id = a.branch_forward(COND_NE);
     unlock(&mut a, 0x90);
+    labels.in_flash_id_mode = Asm::addr_of(a.here());
     a.ldrb(2, 4, 0).ldrb(3, 4, 1);
     unlock(&mut a, 0xF0);
     a.patch_here(no_id);
@@ -581,6 +599,14 @@ fn flash_mid_command_sequence() {
     let mut gba = warmed_up(&rom);
     step_until(&mut gba, "flash unlock", |g| pc(g) == l.mid_flash);
     assert_round_trip(&rom, &mut gba, "flash mid-sequence");
+}
+
+#[test]
+fn flash_in_id_mode() {
+    let (rom, l) = flash_program();
+    let mut gba = warmed_up(&rom);
+    step_until(&mut gba, "flash ID mode", |g| pc(g) == l.in_flash_id_mode);
+    assert_round_trip(&rom, &mut gba, "flash ID mode");
 }
 
 #[test]

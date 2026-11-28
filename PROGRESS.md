@@ -1,6 +1,6 @@
 # PROGRESS — Game Boy Advance support
 
-**Current phase:** G11 Save states (G10 done, tag `gba-phase-10-done`).
+**Current phase:** G12 Accuracy triage and performance (G11 done, tag `gba-phase-11-done`).
 **Last updated:** 2026-11-28.
 
 This file is the *current status page*: keep it under about 150 lines. Real command output and long evidence go in
@@ -16,15 +16,15 @@ Game Boy project's full log (678 lines) is archived at `docs/archive/gb_markdown
   table, open bus, interrupts, timers and the PPU on an event horizon, keypad, HALT, four DMA channels, a high-level
   BIOS (SWI 00h-19h, 1Fh in Rust), SRAM/Flash/EEPROM backup chips, LCD timing and a scanline renderer for BG modes
   0-5, sprites (regular + affine), windows, blending and mosaic, sound (4 PSG channels, 2 DMA-fed FIFOs), the GPIO
-  port with the cartridge real-time clock (G10); jsmolka `arm`/`thumb`/`memory`/`bios`/`save/*`/
-  `ppu/*` and all five FuzzARM ROMs pass. **G8-G10:** `gb-sdl` plays `.gba` files (sound, battery saves, cartridge
-  clock kept in `<game>.rtc`, no states);
+  port with the cartridge real-time clock (G10), whole-machine save states (G11); jsmolka `arm`/`thumb`/`memory`/`bios`/`save/*`/
+  `ppu/*` and all five FuzzARM ROMs pass. **G8-G11:** `gb-sdl` plays `.gba` files (sound, battery saves, cartridge
+  clock kept in `<game>.rtc`, save states F5/F6/F8);
   Owner GBA ROMs 1 and 2 boot, play, save and reload headlessly with no core change and no warnings.
   `gba-cli run <rom> --frames N` with traces, verdict registers, saves, screenshots/`--compare`/hashes and debug
   dumps (`--dump-layers/-tiles/-bgmap/-palette/-oam/-io/-mem`) runs ROMs headlessly. Instructions: `CLAUDE.md`, then the current phase file in
   `docs/phases/`. Phase index is in `CLAUDE.md` section 11.
 - **Checks:** `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`,
-  `scripts/run_all_tests.sh` (G10: 711 passed, 0 failed, 2 deliberate skips, 9 min 02 s; Game Boy core rows unchanged), `scripts/check_docs.sh`. Build and test in WSL:
+  `scripts/run_all_tests.sh` (G11: 734 passed, 0 failed, 2 deliberate skips, 10 min 58 s; Game Boy core rows unchanged), `scripts/check_docs.sh`. Build and test in WSL:
   `wsl bash -lc "cd /mnt/c/Users/jacop/Desktop/projects/GB_SD_emulator && CARGO_TARGET_DIR=~/gb-target scripts/run_all_tests.sh"`.
 - **Git:** `master` tracks `origin/master`. The remote tag `game_boy_emulator_released` exists. Commits and phase
   tags are local until the owner says to push (CLAUDE.md section 7, rule 9).
@@ -41,8 +41,7 @@ Game Boy project's full log (678 lines) is archived at `docs/archive/gb_markdown
 - [x] G8 First playable (evidence: `docs/log/gba-08.md`; owner-reported on the Deck 2026-11-28, session log waived, replay screenshots delegated): GBA in `gb-sdl`, owner GBA ROMs 1 + 2
 - [x] G9 Audio (evidence: `docs/log/gba-09.md`; owner-reported fine 2026-11-28, Deck test waived by the owner): PSG, FIFOs, sound DMA, `--wav`, audio-paced frontend
 - [x] G10 Cartridge RTC (evidence: `docs/log/gba-10.md`; owner gate waived 2026-11-28, agent's checks accepted): GPIO + S-3511, `.rtc` sidecar; owner GBA ROM 2's clock set and relaunch checked by the agent
-- [ ] G11 Save states (in progress: core container, 21 `save_state` tests, owner GBA ROM 1 state check, F5/F6/F8 for GBA
-      committed; sensitivity check, frontend self-test and gate next; evidence `docs/log/gba-11.md`)
+- [x] G11 Save states (evidence: `docs/log/gba-11.md`; owner gate waived 2026-11-28, agent tested F5/F6/F8 on Xvfb): `GBAS` container, 22 stress/error tests, 67/68 fields caught, owner GBA ROM 1 state check
 - [ ] G12 Accuracy triage and performance
 - [ ] G13 Polish, robustness, packaging, documentation, release
 
@@ -96,6 +95,15 @@ Change one only with a dated note here saying why.
   - Unimplemented sound-driver/MultiBoot/HardReset/CustomHalt SWIs stay logged-and-ignored (no owner game calls them).
   - Local replays: one `tests/expected/local/` folder for both consoles; the ROM extension found decides which test
     runs an entry. GBA replays run in parallel threads (about 36 s for both).
+- **G11 decisions (2026-11-28, details in `docs/log/gba-11.md`):**
+  - Header: `GBAS`, version 1, BIOS mode + image hash, cartridge id (FNV of header 0xA0..0xC0 + ROM size), length,
+    FNV-1a checksum; transactional load. State 835 KB for owner GBA ROM 1 (both frame buffers kept: 300 KB).
+  - The RTC host-time `base` is a session setting, not state (changed G10's component layout before version 1).
+  - Loads are refused if scheduled events lie before the cycle count or more than one period after it (a damaged
+    state could otherwise hang catch-up loops). RTC write index validated (could panic). `Gba::dma_pending()` added.
+  - DMA never stops half-way between steps, so `dma.last_channel` is always `None` at a save point: the one field
+    the sensitivity check cannot catch.
+  - Full scoreboard now about 11 min (target ~10): the owner GBA ROM 1 state check (~34 s) and `save_state` (~60 s). G12.
 - **G10 decisions (2026-11-28, details in `docs/log/gba-10.md`):**
   - Chip time = `base + offset + cycles / 16777216` (2000-2099); writes change only `offset`. The frontend stamps
     `base` (host UTC) at load and keeps `offset` in `<save>.rtc` (`gba-rtc 1` / `offset_seconds=N`), written only
@@ -150,6 +158,8 @@ Change one only with a dated note here saying why.
     jsmolka `t052` actually runs in bitmap mode 4 (its `bic` leaves bit 2), noted in the log.
 
 ## Owner inputs
+- [x] G11 owner gate (2026-11-28): "If you can test the F5/F6/F8 functionalities yourself, do it and close the gate
+      yourself": agent's Xvfb checks replace the owner-reported test; Deck check waived.
 - [x] G10 owner gate (2026-11-28): "I accept your checks": the agent's owner GBA ROM 2 clock-set/relaunch check and frontend
       `.rtc` checks replace the owner-reported test (waiver).
 - [x] G9 owner gate (2026-11-28): "the audio seem fine". Deck test waived after a clean first desktop run; the agent
@@ -167,10 +177,9 @@ Change one only with a dated note here saying why.
   the Game Boy project closed. Check CI status with the owner once.
 - Known Game Boy accuracy failures are listed in `docs/ACCURACY.md`; they are not GBA work.
 
-## Stand-ins open after G10 (`grep -rn "STAND-IN\|TEST-ONLY" crates/`; none for phases 3-10)
+## Stand-ins open after G11 (`grep -rn "STAND-IN\|TEST-ONLY" crates/`; none for phases 3-11)
 - Logged and ignored by decision (G8, not a stand-in): SWIs 1Ah-1Eh, 20h-2Ah (sound driver, MultiBoot, HardReset,
   CustomHalt) warn once and return.
-- phase 11: save states (core and `GbaConsole`).
 - phase 12: open-bus per-region Thumb variants; prefetch buffer (WAITCNT bit 14 stored only); MEMCNT bits 0/5; HLE SWI
   cycle costs.
 - TEST-ONLY (permanent, `cfg(test)`): `timer::ReferenceTimers` and the bus reference mode (horizon check).
@@ -180,4 +189,5 @@ Change one only with a dated note here saying why.
   Owner GBA ROMs 1 and 2 save fine.
 
 ## Next (resume here)
-1. G11: sensitivity check (scratch script, table into `docs/log/gba-11.md`), Xvfb F5/F6/F8 check, gate.
+1. G12 (accuracy triage and performance): read `docs/phases/gba-12-accuracy-performance.md` and start. Ask the owner
+   once whether they want the mGBA test-suite toolchain (default: no). Win back the scoreboard's ~1 min over target.

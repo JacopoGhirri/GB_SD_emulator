@@ -9,14 +9,14 @@ against (Blargg, Mooneye, acid2). The exact scoreboard, including what still fai
 [docs/ACCURACY.md](docs/ACCURACY.md).
 
 > **Status: Game Boy and Game Boy Color are finished and released** (git tag `game_boy_emulator_released`).
-> **Game Boy Advance support is in progress** (phase G10: GBA games are playable in the frontend with sound,
-> battery saves and the cartridge clock; owner GBA ROMs 1 and 2 boot, play, save and reload. Under the hood the ARM7TDMI CPU runs on the real memory
+> **Game Boy Advance support is in progress** (phase G11: GBA games are playable in the frontend with sound,
+> battery saves, the cartridge clock and save states; owner GBA ROMs 1 and 2 boot, play, save and reload. Under the hood the ARM7TDMI CPU runs on the real memory
 > map with I/O registers, interrupts, timers, keypad, HALT, the four DMA channels, a high-level BIOS (system
 > calls in Rust; an own BIOS dump can be used instead), SRAM, Flash and EEPROM saves, and the whole display: LCD
 > timing, backgrounds in all six video modes (text, rotation/scaling, bitmap), sprites, windows, blending and
 > mosaic, sound (the four Game Boy-style channels plus the two DMA-fed sample channels), and the cartridge
 > real-time clock (owner GBA ROM 2 and its sister releases). It passes the
-> jsmolka `arm`/`thumb`/`memory`/`bios`/`save`/`ppu` and FuzzARM tests; save states are still to come):
+> jsmolka `arm`/`thumb`/`memory`/`bios`/`save`/`ppu` and FuzzARM tests; accuracy triage and speed are next):
 > it is a new `gba-core` crate in this workspace, to be played through the same frontend. Headless runner:
 > see [below](#headless-runner). The plan is in [docs/phases/](docs/phases/) (phases G0-G13) and
 > the rules for the work are in [CLAUDE.md](CLAUDE.md). See [PROGRESS.md](PROGRESS.md) for the current phase.
@@ -45,7 +45,7 @@ the PPU is right. No commercial game is shown anywhere in this repository.*
 - **Frontend (`gb-sdl`)**: a game list, gamepad and keyboard input with a config file, pause,
   reset, slow motion, screenshots, quick save and load. It also plays `.gba` files with sound and
   battery saves and the cartridge clock (the time a game sets is kept in `saves/<game>.rtc` and keeps
-  running while the emulator is closed; no save states for GBA games yet; an own GBA BIOS dump is
+  running while the emulator is closed; quick save and load work for GBA games too; an own GBA BIOS dump is
   optional, `bios =` in the config).
 - **Deterministic**: the same ROM and the same button presses always give the same pictures and
   audio, so a recorded playthrough replays identically (`gb-sdl --record`, `gb-cli --input`).

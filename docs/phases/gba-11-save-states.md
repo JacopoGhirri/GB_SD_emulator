@@ -58,11 +58,17 @@ never a panic. State size is roughly 600 KB (EWRAM 256 KiB, IWRAM 32 KiB, VRAM 9
 - Test time: the dense scans multiply runtime. Keep programs tiny and measure; budget under about 2 minutes.
 
 ## Gate (definition of done)
-- [ ] All scenario, dense-scan and error tests pass; sensitivity table shows every removed field caught.
-- [ ] Real-game state check passes where the ROM exists (skips otherwise, visibly).
-- [ ] Owner (desktop and Deck): F5 / F6 / F8 behave, and a game resumes correctly (**owner-reported**).
-- [ ] Earlier gates, Game Boy totals unchanged; fmt, clippy, scoreboard green; `ACCURACY.md` row added.
-- [ ] Docs, log, checklist, `PROGRESS.md`, tag `gba-phase-11-done`.
+- [x] All scenario, dense-scan and error tests pass; sensitivity table shows every removed field caught.
+      (22 tests; 67 of 68 removed fields caught, the 68th, `dma.last_channel`, is `None` at every instruction
+      boundary and cannot differ: [log/gba-11.md](../log/gba-11.md).)
+- [x] Real-game state check passes where the ROM exists (skips otherwise, visibly). (owner GBA ROM 1: 5 approved hashes
+      after a state saved at frame 3800 + 5000 steps.)
+- [x] Owner (desktop and Deck): F5 / F6 / F8 behave, and a game resumes correctly (**owner-reported**).
+      **Waiver 2026-11-28:** the owner asked the agent to test F5/F6/F8 itself and close the gate; desktop checks
+      done by the agent on Xvfb with real key events (byte-identical screenshots and states, relaunch, refusals);
+      Deck check waived. Evidence in [log/gba-11.md](../log/gba-11.md).
+- [x] Earlier gates, Game Boy totals unchanged; fmt, clippy, scoreboard green; `ACCURACY.md` row added.
+- [x] Docs, log, checklist, `PROGRESS.md`, tag `gba-phase-11-done`.
 
 ## Out of scope
 Rewind, state compression, cross-version migration.

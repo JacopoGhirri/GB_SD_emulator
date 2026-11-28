@@ -146,6 +146,12 @@ explicit field list makes a forgotten field visible in review.
   bump `STATE_VERSION` in `lib.rs` if the layout changed. `tests/save_state.rs` saves at awkward moments
   (mid-frame, mid-DMA, mid-HDMA, with timers about to fire) and compares what happens afterwards, so
   a forgotten field shows up as a difference.
+- **GBA (phase G11):** `Gba::save_state` / `load_state` in `crates/gba-core/src/lib.rs` use the same design: magic
+  `GBAS`, version, BIOS mode and image hash, a hash of the cartridge header plus the ROM size, payload length,
+  FNV-1a checksum, then `Cpu` and `Bus` (which writes every component in a fixed order). A loaded state must also
+  have its scheduled events after its cycle count (`schedule_ok` in the PPU, APU and timers). The RTC's host-time
+  base is a session setting and is not saved. Tests: `crates/gba-core/tests/save_state.rs`; the field audit and the
+  sensitivity table are in [log/gba-11.md](log/gba-11.md).
 
 ## 7. Tests: how a claim becomes true
 
