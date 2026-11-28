@@ -1,10 +1,10 @@
 # Accuracy scoreboard
 
-Produced by `scripts/run_all_tests.sh` (run in WSL Ubuntu, rustc 1.100.0, Game Boy test ROMs v7.0 and the pinned GBA test ROMs present) on 2026-11-27 (gate of GBA phase G6: display timing and backgrounds; about 9 minutes).
+Produced by `scripts/run_all_tests.sh` (run in WSL Ubuntu, rustc 1.100.0, Game Boy test ROMs v7.0 and the pinned GBA test ROMs present) on 2026-11-28 (gate of GBA phase G7: sprites, windows, blending, mosaic; about 9 minutes).
 A "passed" test in a *recorded* sweep (Mooneye CGB, `cgb_sound`, `dmg_sound`, `acceptance/ppu`) means the recorded
 results did not change; the per-ROM detail is under the table. SKIPPED counts tests that skipped for a missing ROM:
 the two skips are the deliberate missing-ROM tests in `harness_smoke` (Game Boy) and `gba_harness` (GBA).
-The Game Boy rows are unchanged since phase G1 (which added 9 `gb_sdl` unit tests); the rows from `unit: gba_cli` down to `saves` are the GBA work.
+The Game Boy rows are unchanged since phase G1 (which added 9 `gb_sdl` unit tests); the rows from `unit: gba_cli` down to `saves` are the GBA work (G7 added `ppu_objects`, `ppu_effects` and 19 unit tests).
 
 ```
 suite                               passed  failed ignored  SKIPPED
@@ -27,9 +27,9 @@ robustness                               7       0       0        0
 save_roundtrip                           5       0       0        0
 save_state                              18       0       0        0
 unit: gb_sdl                            84       0       0        0
-unit: gba_cli                           15       0       0        0
+unit: gba_cli                           16       0       0        0
 jsmolka_screens                          2       0       0        0
-unit: gba_core                         168       0       0        0
+unit: gba_core                         186       0       0        0
 bios_swi                                 9       0       0        0
 cpu_behaviour                            9       0       0        0
 dma                                      2       0       0        0
@@ -40,12 +40,14 @@ jsmolka_bios                             1       0       0        0
 jsmolka_cpu                              2       0       0        0
 jsmolka_memory                           1       0       0        0
 jsmolka_save                             4       0       0        0
+ppu_effects                              6       0       0        0
+ppu_objects                              8       0       0        0
 ppu_render                               8       0       0        0
 ppu_timing                               3       0       0        0
 saves                                    6       0       0        0
 doc-tests gb_core                        0       0       0        0
 doc-tests gba_core                       0       0       0        0
-TOTAL                                  590       0       0        2
+TOTAL                                  623       0       0        2
 
 per-ROM summaries printed by the sweeps:
   mem_timing
@@ -72,7 +74,7 @@ per-ROM summaries printed by the sweeps:
   owner_gb_1.run2: 6 hashes match after 80740 frames
 ```
 
-## Game Boy Advance (phases G2-G6: CPU, memory map, I/O, interrupts, timers, DMA, BIOS, backup memory, PPU backgrounds)
+## Game Boy Advance (phases G2-G7: CPU, memory map, I/O, interrupts, timers, DMA, BIOS, backup memory, PPU)
 | Suite | Result | Notes |
 |---|---|---|
 | jsmolka `arm.gba` | **pass** (r12 = 0 at the idle loop, 22,886 instructions) | gated, `jsmolka_cpu` |
@@ -82,6 +84,8 @@ per-ROM summaries printed by the sweeps:
 | jsmolka `ppu/hello`, `stripes`, `shades` | **pass**: screen equals the owner-approved reference (2026-11-27) | gated, `jsmolka_screens` (gba-cli `--compare`, with must-fail controls) |
 | jsmolka CPU/memory/BIOS/save ROMs, screen | **pass**: all show the approved "All tests passed" screen | gated, `jsmolka_screens` |
 | Hand-assembled BG scenes (mode 3 fill, mode 4 gradient + frame select, text BG 4/8 bpp with flips, palette bank, scroll and a 512-wide map, affine identity / 2x / wrap, mode 5 frames and backdrop, priority, forced blank) | **pass** (pixel assertions) | gated, `ppu_render` |
+| Hand-assembled sprite scenes (every shape and size, flips, 8 bpp, 1D vs 2D mapping, affine rotate 90 and zoom 2 with and without double size, priority ties and OBJ vs BG, bitmap-mode tile limit, semi-transparent and OBJ-window objects) | **pass** (pixel assertions) | gated, `ppu_objects` |
+| Hand-assembled effect scenes (WIN0, OBJ window, alpha blend of two flat colours, semi-transparent OBJ, brighten/darken with a window disabling effects, mosaic 4 on a BG and an object) | **pass** (pixel assertions) | gated, `ppu_effects` |
 | Hand-assembled LCD timing (VBlank / HBlank / VCount IRQs per frame, LYC changed mid-frame, HBlank DMA on 160 lines, frame length) | **pass** | gated, `ppu_timing` |
 | Hand-assembled BIOS latch (tests 1-4 of `bios.asm` with a timer IRQ) | **pass** (0xE129F000, 0xE3A02004, 0xE25EF004, 0xE55EC002) | gated, `bios_swi` |
 | Hand-assembled SWIs (Div ARM/Thumb, CpuSet, IntrWait incl. nested SWI, Halt, SoftReset, warnings) | **pass** | gated, `bios_swi` |
@@ -98,7 +102,11 @@ per-ROM summaries printed by the sweeps:
 | FuzzARM `THUMB_Any.gba` | **pass** | recorded |
 | FuzzARM `FuzzARM.gba` (mixed) | **pass** | recorded |
 
-Not yet run (later phases): jsmolka `nes` (G8; it already shows "All tests passed" headlessly, unrecorded).
+Not yet run (later phases): jsmolka `nes` (G8; it already shows "All tests passed" headlessly, unrecorded); mGBA
+`video` and `nba-emu/hw-test` (need a devkitARM build; G12 candidates).
+**Sprite / window choices (G7, for G12 triage):** a window with X1 > X2 (or Y1 > Y2) ends at the screen edge as
+GBATEK says, where mGBA and NanoBoyAdvance wrap around; OBJ mosaic blocks are aligned to the screen; the per-line
+sprite render-cycle budget is not modelled; blending drops fractions. Details: [log/gba-07.md](log/gba-07.md).
 **PPU simplification (G6, for G12 triage):** each visible line is drawn in one go at the start of its HBlank (cycle
 1006) from the registers and memory as they are then. Changes made in the middle of a line's drawing time are not
 seen; changes made by HBlank DMA or an HBlank IRQ apply from the next line (what per-line effects need). The HBlank

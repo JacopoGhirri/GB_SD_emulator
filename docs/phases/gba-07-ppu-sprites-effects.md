@@ -63,11 +63,14 @@ priority" notes, and the DISPCNT bits for OBJ.
 - Mosaic applies to the sampled source position, not to the output pixels after composition.
 
 ## Gate (definition of done)
-- [ ] All hand-assembled scene tests and compose unit tests pass; regression: G6 gate items still pass.
+- [x] All hand-assembled scene tests and compose unit tests pass; regression: G6 gate items still pass.
+      (Evidence: `docs/log/gba-07.md`, "Evidence"; 2026-11-28.)
 - [ ] Owner reviews screenshots from jsmolka ROMs and from any freely available homebrew or test ROM the owner
-      names (**owner-reported**). Real games are G8's job.
-- [ ] `STAND-IN(phase 7)` grep is empty; fmt, clippy, scoreboard green, Game Boy totals unchanged.
-- [ ] Docs, log, checklist, `PROGRESS.md`, tag `gba-phase-7-done`.
+      names (**owner-reported**). Real games are G8's job. (Pending: screenshots sent 2026-11-28.)
+- [x] `STAND-IN(phase 7)` grep is empty; fmt, clippy, scoreboard green, Game Boy totals unchanged.
+      (Evidence: `docs/log/gba-07.md`, "Gate": 623 passed, 0 failed, 2 deliberate skips.)
+- [ ] Docs, log, checklist, `PROGRESS.md`, tag `gba-phase-7-done`. (Docs, log, checklist, PROGRESS done; tag after
+      the owner review.)
 
 ## Out of scope
 The sprite pixel budget per line, CPU/PPU memory contention, green-swap and other obscure display registers, colour

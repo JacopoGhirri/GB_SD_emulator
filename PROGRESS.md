@@ -1,6 +1,7 @@
 # PROGRESS — Game Boy Advance support
 
-**Current phase:** G7 PPU II: sprites, windows, blending, mosaic (G6 done, tag `gba-phase-6-done`). **Last updated:** 2026-11-27.
+**Current phase:** G7 PPU II: automated gate met, **owner screenshot review pending** (then tag
+`gba-phase-7-done` and start G8). **Last updated:** 2026-11-28.
 
 This file is the *current status page*: keep it under about 150 lines. Real command output and long evidence go in
 `docs/log/gba-NN.md` (one file per phase, you create it); this file only summarises and points there. The finished
@@ -10,16 +11,17 @@ Game Boy project's full log (678 lines) is archived at `docs/archive/gb_markdown
 - **The Game Boy / Game Boy Color emulator is finished and released** (git tag `game_boy_emulator_released`, commit
   `5bc29e2`). Baseline the GBA work must never lower: `scripts/run_all_tests.sh` -> 337 passed, 0 failed, 1
   deliberate skip (WSL, 2026-11-17). Re-measured in G0: unchanged, plus 29 new GBA tests (366 passed, 0 failed, 2 deliberate skips).
-- **GBA work: CPU (G2), system (G3), DMA and BIOS (G4), saves (G5), PPU backgrounds (G6).** `gba-core` has the
-  ARM7TDMI (ARM + Thumb) on a cycle-accounted bus with the real memory map, a named I/O register table, open bus,
-  interrupts, timers and the PPU on an event horizon, keypad, HALT, four DMA channels, a high-level BIOS (SWI 00h-19h,
-  1Fh in Rust), SRAM/Flash/EEPROM backup chips, LCD timing and a scanline renderer for BG modes 0-5; jsmolka
-  `arm`/`thumb`/`memory`/`bios`/`save/*`/`ppu/*` and all five FuzzARM ROMs pass. No sprites or audio yet.
+- **GBA work: CPU (G2), system (G3), DMA and BIOS (G4), saves (G5), PPU backgrounds (G6), sprites/effects (G7).**
+  `gba-core` has the ARM7TDMI (ARM + Thumb) on a cycle-accounted bus with the real memory map, a named I/O register
+  table, open bus, interrupts, timers and the PPU on an event horizon, keypad, HALT, four DMA channels, a high-level
+  BIOS (SWI 00h-19h, 1Fh in Rust), SRAM/Flash/EEPROM backup chips, LCD timing and a scanline renderer for BG modes
+  0-5, sprites (regular + affine), windows, blending and mosaic; jsmolka `arm`/`thumb`/`memory`/`bios`/`save/*`/
+  `ppu/*` and all five FuzzARM ROMs pass. No audio or frontend yet.
   `gba-cli run <rom> --frames N` with traces, verdict registers, saves, screenshots/`--compare`/hashes and debug
-  dumps (`--dump-layers/-tiles/-bgmap/-palette/-io/-mem`) runs ROMs headlessly. Instructions: `CLAUDE.md`, then the current phase file in
+  dumps (`--dump-layers/-tiles/-bgmap/-palette/-oam/-io/-mem`) runs ROMs headlessly. Instructions: `CLAUDE.md`, then the current phase file in
   `docs/phases/`. Phase index is in `CLAUDE.md` section 11.
 - **Checks:** `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`,
-  `scripts/run_all_tests.sh` (G6 gate: 590 passed, 0 failed, 2 deliberate skips, about 9 min; Game Boy rows unchanged), `scripts/check_docs.sh`. Build and test in WSL:
+  `scripts/run_all_tests.sh` (G7 gate: 623 passed, 0 failed, 2 deliberate skips, about 9 min; Game Boy rows unchanged), `scripts/check_docs.sh`. Build and test in WSL:
   `wsl bash -lc "cd /mnt/c/Users/jacop/Desktop/projects/GB_SD_emulator && CARGO_TARGET_DIR=~/gb-target scripts/run_all_tests.sh"`.
 - **Git:** `master` tracks `origin/master`. The remote tag `game_boy_emulator_released` exists. Commits and phase
   tags are local until the owner says to push (CLAUDE.md section 7, rule 9).
@@ -32,7 +34,7 @@ Game Boy project's full log (678 lines) is archived at `docs/archive/gb_markdown
 - [x] G4 DMA and the HLE BIOS (evidence: `docs/log/gba-04.md`): DMA, SWI services, IntrWait; jsmolka bios recorded at t003 (waiver)
 - [x] G5 Backup memory (evidence: `docs/log/gba-05.md`): SRAM, Flash 64/128 K, EEPROM 512 B/8 K; jsmolka save/* pass; `gba-cli --save`
 - [x] G6 PPU I (evidence: `docs/log/gba-06.md`; screenshots owner-approved 2026-11-27): LCD timing, BG modes 0-5, debug dumps; jsmolka bios + ppu pass
-- [ ] G7 PPU II: sprites, windows, blending, mosaic
+- [ ] G7 PPU II (evidence: `docs/log/gba-07.md`; automated gate met 2026-11-28, owner screenshot review pending): sprites, windows, blending, mosaic
 - [ ] G8 First playable: GBA in the frontend, real games
 - [ ] G9 Audio
 - [ ] G10 Cartridge RTC (conditional: skipped if no owner game needs it)
@@ -91,6 +93,14 @@ Change one only with a dated note here saying why.
     write that creates a match, power-on BGxPA/PD = 0x100 (mGBA; RegisterRamReset writes it too), BG tiles past
     0x10000 drawn transparent, post-boot VCOUNT = 0.
   - CPU verdicts stay register-based (G2); the screen is an extra check against owner-approved references.
+- **G7 decisions (2026-11-28, details in `docs/log/gba-07.md`):**
+  - `ppu/compose.rs::compose_pixel` owns every priority/effect rule; `obj.rs` decodes OAM per line (no cache);
+    `window.rs` gives per-pixel enable bits. Mosaic is applied at the sampled position; affine BGs latch the
+    reference point per vertical mosaic block (new PPU state field).
+  - **Window X1 > X2 / Y1 > Y2 = "X2 = 240" as GBATEK says**, not the wrap of mGBA/NBA (unverified; first thing to
+    check if a game's window misbehaves at the edge). Unverified: prohibited OBJ mode/shape hidden, OBJ mosaic
+    screen-aligned, blend fractions dropped, a window without the effect bit also stops semi-transparent blending.
+  - mGBA `video` / `nba-emu/hw-test` need devkitARM: G12 candidates.
 - **G2 decisions (2026-11-27, details in `docs/log/gba-02.md`):**
   - Verdict = register at the first unconditional branch-to-self (checked: the only one in `arm.gba`/`thumb.gba`
     is `idle`); no TEST-ONLY renderer. FuzzARM: pass = self-branch, fail = EWRAM report + key wait (hang).
@@ -122,7 +132,7 @@ Change one only with a dated note here saying why.
   the Game Boy project closed. Check CI status with the owner once.
 - Known Game Boy accuracy failures are listed in `docs/ACCURACY.md`; they are not GBA work.
 
-## Stand-ins open after G6 (`grep -rn "STAND-IN\|TEST-ONLY" crates/`; none for phases 3-6)
+## Stand-ins open after G7 (`grep -rn "STAND-IN\|TEST-ONLY" crates/`; none for phases 3-7)
 - phase 8: unimplemented SWIs 1Ah-2Ah (sound driver, MultiBoot, HardReset, CustomHalt) warn and return.
 - phase 9: audio; sound registers plain storage; DMA1/2 FIFO trigger. phase 11: save states.
 - phase 12: open-bus per-region Thumb variants; prefetch buffer (WAITCNT bit 14 stored only); MEMCNT bits 0/5; HLE SWI
@@ -130,11 +140,11 @@ Change one only with a dated note here saying why.
 - TEST-ONLY (permanent, `cfg(test)`): `timer::ReferenceTimers` and the bus reference mode (horizon check).
 
 ## TODO carried to later phases
-- G7: `--dump-oam` (exit 2 until then) and the OBJ layer in `--dump-layers`; sprites slot into the per-pixel layer
-  list in `ppu/render.rs::compose_line`.
 - G8: frontend `.sav` handling for GBA (`.sav.bad` on wrong size, 30 s / focus / signal flushes) through
   `Gba::save_data`/`load_save_data`/`take_save_dirty`; if a game hangs while saving, revisit the instant-completion
   and Flash-ID decisions (G5 log, decisions 1-2).
 
 ## Next (resume here)
-1. Read `docs/phases/gba-07-ppu-sprites-effects.md` and start G7.
+1. Owner reviews the G7 scene screenshots (and may name a homebrew/test ROM); record it as owner-reported in
+   `docs/log/gba-07.md`, tick the phase checklist, tag `gba-phase-7-done`.
+2. Then read `docs/phases/gba-08-first-playable.md` and start G8 (first ask the owner for their GBA game titles).

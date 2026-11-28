@@ -8,11 +8,12 @@ against (Blargg, Mooneye, acid2). The exact scoreboard, including what still fai
 [docs/ACCURACY.md](docs/ACCURACY.md).
 
 > **Status: Game Boy and Game Boy Color are finished and released** (git tag `game_boy_emulator_released`).
-> **Game Boy Advance support is in progress** (phase G6 done: the ARM7TDMI CPU runs headlessly on the real memory
+> **Game Boy Advance support is in progress** (phase G7 done: the ARM7TDMI CPU runs headlessly on the real memory
 > map with I/O registers, interrupts, timers, keypad, HALT, the four DMA channels, a high-level BIOS (system
-> calls in Rust; an own BIOS dump can be used instead), SRAM, Flash and EEPROM saves, and the display: LCD timing
-> and backgrounds in all six video modes (text, rotation/scaling, bitmap). It passes the jsmolka
-> `arm`/`thumb`/`memory`/`bios`/`save`/`ppu` and FuzzARM tests; there are no sprites, sound or frontend support yet):
+> calls in Rust; an own BIOS dump can be used instead), SRAM, Flash and EEPROM saves, and the whole display: LCD
+> timing, backgrounds in all six video modes (text, rotation/scaling, bitmap), sprites, windows, blending and
+> mosaic. It passes the jsmolka `arm`/`thumb`/`memory`/`bios`/`save`/`ppu` and FuzzARM tests; there is no sound
+> or frontend support yet):
 > it is a new `gba-core` crate in this workspace, to be played through the same frontend. Headless runner:
 > see [below](#headless-runner). The plan is in [docs/phases/](docs/phases/) (phases G0-G13) and
 > the rules for the work are in [CLAUDE.md](CLAUDE.md). See [PROGRESS.md](PROGRESS.md) for the current phase; until it says otherwise `.gba` files are not supported.
@@ -120,7 +121,8 @@ written after the run:
 cargo run -p gba-cli -- run game.gba                         # print the header and backup type
 cargo run -p gba-cli -- run game.gba --frames 600 --screenshot out.png   # also --compare, --hash-at
 cargo run -p gba-cli -- run test.gba --frames 120 --expect-reg r12=0     # test-ROM verdict register
-cargo run -p gba-cli -- run game.gba --frames 600 --dump-layers dir/     # each BG layer + composite
+cargo run -p gba-cli -- run game.gba --frames 600 --dump-layers dir/     # each BG layer, OBJ layer + composite
+cargo run -p gba-cli -- run game.gba --frames 600 --dump-oam                # decoded sprite table
 cargo run -p gba-cli -- run game.gba --frames 600 --dump-tiles t.png --palette 0 --bpp 4
 cargo run -p gba-cli -- run game.gba --frames 600 --dump-bgmap 0=map.png --dump-palette pal.png
 cargo run -p gba-cli -- run game.gba --frames 600 --dump-io --dump-mem 0x03000000:0x100
