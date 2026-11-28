@@ -57,11 +57,15 @@ REFERENCES.md), and `crates/gb-core/src/apu/` plus `docs/archive/gb_markdowns/PR
 - Headless runs with SDL's dummy audio driver run ~5 % fast: a constant offset, not drift.
 
 ## Gate (definition of done)
-- [ ] PSG/FIFO/mixer unit tests and hand-assembled FIFO ROM tests pass; audio determinism test passes.
+- [x] PSG/FIFO/mixer unit tests and hand-assembled FIFO ROM tests pass; audio determinism test passes.
+      (2026-11-28, evidence: `docs/log/gba-09.md`, "Test evidence".)
 - [ ] WAV checks pass; **owner listens** on desktop and on the Deck (**owner-reported**): music pitch and tempo
       right, no harshness, no persistent crackle; the `audio:` lines are in the log.
-- [ ] Earlier gates, Game Boy totals unchanged; `STAND-IN(phase 9)` grep empty; fmt, clippy, scoreboard green.
-- [ ] Docs, log, checklist, `PROGRESS.md`, tag `gba-phase-9-done`.
+      (WAV checks pass and the agent's Xvfb desktop `audio:` line is logged, 2026-11-28; owner listening pending.)
+- [x] Earlier gates, Game Boy totals unchanged; `STAND-IN(phase 9)` grep empty; fmt, clippy, scoreboard green.
+      (2026-11-28, scoreboard in `docs/ACCURACY.md`.)
+- [ ] Docs, log, checklist, `PROGRESS.md`, tag `gba-phase-9-done`. (Docs, log, checklist, PROGRESS done; tag after
+      the owner gate.)
 
 ## Out of scope
 Analogue-accurate filtering, PWM resolution emulation, sound-driver SWIs beyond what games call.

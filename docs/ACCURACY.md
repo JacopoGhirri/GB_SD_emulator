@@ -1,10 +1,10 @@
 # Accuracy scoreboard
 
-Produced by `scripts/run_all_tests.sh` (run in WSL Ubuntu, rustc 1.100.0, Game Boy test ROMs v7.0 and the pinned GBA test ROMs present) on 2026-11-28 (GBA phase G8, automated part: GBA in the frontend, local owner GBA ROMs 1/2 replays; 10 min 24 s).
+Produced by `scripts/run_all_tests.sh` (run in WSL Ubuntu, rustc 1.100.0, Game Boy test ROMs v7.0 and the pinned GBA test ROMs present) on 2026-11-28 (GBA phase G9, automated part: sound; 8 min 49 s).
 A "passed" test in a *recorded* sweep (Mooneye CGB, `cgb_sound`, `dmg_sound`, `acceptance/ppu`) means the recorded
 results did not change; the per-ROM detail is under the table. SKIPPED counts tests that skipped for a missing ROM:
 the two skips are the deliberate missing-ROM tests in `harness_smoke` (Game Boy) and `gba_harness` (GBA).
-The Game Boy rows are unchanged since phase G1 (which added 9 `gb_sdl` unit tests); the rows from `unit: gba_cli` down to `saves` are the GBA work (G7 added `ppu_objects`, `ppu_effects` and 19 unit tests; G8 added `gba_local`, the owner's local GBA replays, 5 `gba_core` and 8 `gb_sdl` unit tests).
+The Game Boy rows are unchanged since phase G1 (which added 9 `gb_sdl` unit tests); the rows from `unit: gba_cli` down to `saves` are the GBA work (G7 added `ppu_objects`, `ppu_effects` and 19 unit tests; G8 added `gba_local`, the owner's local GBA replays, 5 `gba_core` and 8 `gb_sdl` unit tests; G9 added `audio_fifo`, `audio_determinism`, the GBA `wav` test, 38 `gba_core` and 1 `gb_sdl` unit tests, and dropped 1 `gba_cli` test with the "not implemented until phase" refusal).
 
 ```
 suite                               passed  failed ignored  SKIPPED
@@ -26,10 +26,13 @@ gb_local                            2       0       0        0
 robustness                               7       0       0        0
 save_roundtrip                           5       0       0        0
 save_state                              18       0       0        0
-unit: gb_sdl                            92       0       0        0
-unit: gba_cli                           16       0       0        0
+unit: gb_sdl                            93       0       0        0
+unit: gba_cli                           15       0       0        0
 jsmolka_screens                          2       0       0        0
-unit: gba_core                         191       0       0        0
+wav                                      2       0       0        0
+unit: gba_core                         229       0       0        0
+audio_determinism                        2       0       0        0
+audio_fifo                               4       0       0        0
 bios_swi                                 9       0       0        0
 cpu_behaviour                            9       0       0        0
 dma                                      2       0       0        0
@@ -48,7 +51,7 @@ ppu_timing                               3       0       0        0
 saves                                    6       0       0        0
 doc-tests gb_core                        0       0       0        0
 doc-tests gba_core                       0       0       0        0
-TOTAL                                  638       0       0        2
+TOTAL                                  684       0       0        2
 
 per-ROM summaries printed by the sweeps:
   mem_timing
@@ -104,6 +107,8 @@ per-ROM summaries printed by the sweeps:
 | FuzzARM `THUMB_DataProcessing.gba` | **pass** | recorded |
 | FuzzARM `THUMB_Any.gba` | **pass** | recorded |
 | FuzzARM `FuzzARM.gba` (mixed) | **pass** | recorded |
+| Hand-assembled sound ROMs (FIFO ramp via DMA1, timer select, FIFO reset, PSG pitch) | **pass** (every pop on time over 8200 pops; 1048.6 Hz within 1 %) | gated, `audio_fifo` |
+| Audio determinism (two programs, owner GBA ROM 1 when present) | **pass** (bit-identical; drain points do not matter) | gated, `audio_determinism` |
 
 Not yet run (later phases): jsmolka `nes` (G8; it already shows "All tests passed" headlessly, unrecorded); mGBA
 `video` and `nba-emu/hw-test` (need a devkitARM build; G12 candidates).
@@ -127,6 +132,9 @@ G5 choices not checked against hardware: Flash erase/program and EEPROM writes c
 sees "done" at once); reported Flash IDs are Panasonic 1B32h (64 KiB) and Sanyo 1362h (128 KiB); EEPROM save-file bit
 order is the common MSB-first layout; an EEPROM with no DMA and no save file assumes 8 KiB. Details:
 [log/gba-05.md](log/gba-05.md).
+G9 sound choices (GBATEK silent, not checked against hardware): FIFO underrun repeats the last sample, a full FIFO
+drops writes, PSG writes are ignored while the master enable is off, PSG output is centred and there is no high-pass
+filter or PWM-resolution emulation; the mixer runs on a 64-cycle grid. Details: [log/gba-09.md](log/gba-09.md).
 
 ## Known failures
 - Not in the table because the recorded tests treat them as expected (counts copied from PROGRESS.md except CGB-SUMMARY and dmg_sound 10, which the run above printed; the 13 DMG root ROMs and the AGE ROMs are not run by the script yet): 13 Mooneye ROMs on CGB (`CGB-SUMMARY: 66 passed, 13 failed`),

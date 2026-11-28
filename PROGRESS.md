@@ -1,6 +1,7 @@
 # PROGRESS — Game Boy Advance support
 
-**Current phase:** G9 Audio (G8 done, tag `gba-phase-8-done`). **Last updated:** 2026-11-28.
+**Current phase:** G9 Audio, automated gate met, owner listening pending (G8 done, tag `gba-phase-8-done`).
+**Last updated:** 2026-11-28.
 
 This file is the *current status page*: keep it under about 150 lines. Real command output and long evidence go in
 `docs/log/gba-NN.md` (one file per phase, you create it); this file only summarises and points there. The finished
@@ -14,14 +15,14 @@ Game Boy project's full log (678 lines) is archived at `docs/archive/gb_markdown
   `gba-core` has the ARM7TDMI (ARM + Thumb) on a cycle-accounted bus with the real memory map, a named I/O register
   table, open bus, interrupts, timers and the PPU on an event horizon, keypad, HALT, four DMA channels, a high-level
   BIOS (SWI 00h-19h, 1Fh in Rust), SRAM/Flash/EEPROM backup chips, LCD timing and a scanline renderer for BG modes
-  0-5, sprites (regular + affine), windows, blending and mosaic; jsmolka `arm`/`thumb`/`memory`/`bios`/`save/*`/
-  `ppu/*` and all five FuzzARM ROMs pass. **G8:** `gb-sdl` plays `.gba` files (silent, battery saves, no states);
+  0-5, sprites (regular + affine), windows, blending and mosaic, sound (4 PSG channels, 2 DMA-fed FIFOs); jsmolka `arm`/`thumb`/`memory`/`bios`/`save/*`/
+  `ppu/*` and all five FuzzARM ROMs pass. **G8/G9:** `gb-sdl` plays `.gba` files (sound, battery saves, no states);
   Owner GBA ROMs 1 and 2 boot, play, save and reload headlessly with no core change and no warnings.
   `gba-cli run <rom> --frames N` with traces, verdict registers, saves, screenshots/`--compare`/hashes and debug
   dumps (`--dump-layers/-tiles/-bgmap/-palette/-oam/-io/-mem`) runs ROMs headlessly. Instructions: `CLAUDE.md`, then the current phase file in
   `docs/phases/`. Phase index is in `CLAUDE.md` section 11.
 - **Checks:** `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`,
-  `scripts/run_all_tests.sh` (G8: 638 passed, 0 failed, 2 deliberate skips, 10 min 24 s; Game Boy core rows unchanged), `scripts/check_docs.sh`. Build and test in WSL:
+  `scripts/run_all_tests.sh` (G9: 684 passed, 0 failed, 2 deliberate skips, 8 min 49 s; Game Boy core rows unchanged), `scripts/check_docs.sh`. Build and test in WSL:
   `wsl bash -lc "cd /mnt/c/Users/jacop/Desktop/projects/GB_SD_emulator && CARGO_TARGET_DIR=~/gb-target scripts/run_all_tests.sh"`.
 - **Git:** `master` tracks `origin/master`. The remote tag `game_boy_emulator_released` exists. Commits and phase
   tags are local until the owner says to push (CLAUDE.md section 7, rule 9).
@@ -36,7 +37,7 @@ Game Boy project's full log (678 lines) is archived at `docs/archive/gb_markdown
 - [x] G6 PPU I (evidence: `docs/log/gba-06.md`; screenshots owner-approved 2026-11-27): LCD timing, BG modes 0-5, debug dumps; jsmolka bios + ppu pass
 - [x] G7 PPU II (evidence: `docs/log/gba-07.md`; screenshot review delegated by the owner to the agent 2026-11-28): sprites, windows, blending, mosaic
 - [x] G8 First playable (evidence: `docs/log/gba-08.md`; owner-reported on the Deck 2026-11-28, session log waived, replay screenshots delegated): GBA in `gb-sdl`, owner GBA ROMs 1 + 2
-- [ ] G9 Audio
+- [ ] G9 Audio (evidence: `docs/log/gba-09.md`; automated gate met 2026-11-28; owner listening on desktop + Deck pending): PSG, FIFOs, sound DMA, `--wav`, audio-paced frontend
 - [ ] G10 Cartridge RTC (**needed**: owner GBA ROM 2 has one)
 - [ ] G11 Save states
 - [ ] G12 Accuracy triage and performance
@@ -92,6 +93,14 @@ Change one only with a dated note here saying why.
   - Unimplemented sound-driver/MultiBoot/HardReset/CustomHalt SWIs stay logged-and-ignored (no owner game calls them).
   - Local replays: one `tests/expected/local/` folder for both consoles; the ROM extension found decides which test
     runs an entry. GBA replays run in parallel threads (about 36 s for both).
+- **G9 decisions (2026-11-28, details in `docs/log/gba-09.md`):**
+  - `apu/` owns I/O 0x060-0x0A7; PSG code adapted from `gb-core` (periods x4, two wave banks). The 512 Hz frame
+    sequencer is a bus event; the mixer runs on a fixed 64-cycle grid (262144 Hz) caught up lazily (before sound
+    register accesses, FIFO pops, drains), box-filtered to the output rate. Output scale: FIFO at 100 % = full scale.
+  - Timers report each overflow with its cycle; DMA1/2 special timing = FIFO mode (4 words, fixed destination, FIFO
+    chosen by DAD), started at the next instruction boundary.
+  - No high-pass filter, no PWM-resolution emulation, PSG centred; unverified FIFO edge cases listed in the log.
+  - Owner GBA ROM 1 headless with sound: 223 frames/s (3.7x real time; G8 silent: 276). G12 measures.
 - **G6 decisions (2026-11-27, details in `docs/log/gba-06.md`):**
   - The PPU owns palette/VRAM/OAM and LCD registers 0x000-0x057; the bus keeps mirrors, widths and masks. Two
     events per line on the horizon: line start (VCOUNT, VBlank at 160, flag off at 227, VCount match) and HBlank
@@ -143,10 +152,9 @@ Change one only with a dated note here saying why.
   the Game Boy project closed. Check CI status with the owner once.
 - Known Game Boy accuracy failures are listed in `docs/ACCURACY.md`; they are not GBA work.
 
-## Stand-ins open after G8 (`grep -rn "STAND-IN\|TEST-ONLY" crates/`; none for phases 3-8)
+## Stand-ins open after G9 (`grep -rn "STAND-IN\|TEST-ONLY" crates/`; none for phases 3-9)
 - Logged and ignored by decision (G8, not a stand-in): SWIs 1Ah-1Eh, 20h-2Ah (sound driver, MultiBoot, HardReset,
   CustomHalt) warn once and return.
-- phase 9: audio; sound registers plain storage; DMA1/2 FIFO trigger; `GbaConsole::produces_audio` (frontend).
 - phase 11: save states (core and `GbaConsole`).
 - phase 12: open-bus per-region Thumb variants; prefetch buffer (WAITCNT bit 14 stored only); MEMCNT bits 0/5; HLE SWI
   cycle costs.
@@ -158,5 +166,7 @@ Change one only with a dated note here saying why.
 - G10: owner GBA ROM 2's RTC (sidecar `.rtc` offset file, as planned).
 
 ## Next (resume here)
-1. Read `docs/phases/gba-09-audio.md` and start G9 (audio). Desktop audio checks can be driven under Xvfb with
-   `SDL_AUDIODRIVER=dummy` / WAV dumps; only listening on the Deck needs the owner.
+1. G9 owner gate: the owner listens to the two 40 s WAVs (owner GBA ROM 1, owner GBA ROM 2 intros; paths in the hand-over message,
+   delete when asked) and plays a GBA game with sound on the desktop and on the Deck, sending the `audio:` line printed
+   at exit. Record the answers in `docs/log/gba-09.md` as owner-reported, tick the gate, tag `gba-phase-9-done`.
+2. Then G10 (owner GBA ROM 2's cartridge RTC): `docs/phases/gba-10-rtc.md`.
