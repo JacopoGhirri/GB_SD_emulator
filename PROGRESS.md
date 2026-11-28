@@ -1,6 +1,6 @@
 # PROGRESS — Game Boy Advance support
 
-**Current phase:** G10 Cartridge RTC (G9 done, tag `gba-phase-9-done`).
+**Current phase:** G11 Save states (G10 done, tag `gba-phase-10-done`).
 **Last updated:** 2026-11-28.
 
 This file is the *current status page*: keep it under about 150 lines. Real command output and long evidence go in
@@ -15,14 +15,16 @@ Game Boy project's full log (678 lines) is archived at `docs/archive/gb_markdown
   `gba-core` has the ARM7TDMI (ARM + Thumb) on a cycle-accounted bus with the real memory map, a named I/O register
   table, open bus, interrupts, timers and the PPU on an event horizon, keypad, HALT, four DMA channels, a high-level
   BIOS (SWI 00h-19h, 1Fh in Rust), SRAM/Flash/EEPROM backup chips, LCD timing and a scanline renderer for BG modes
-  0-5, sprites (regular + affine), windows, blending and mosaic, sound (4 PSG channels, 2 DMA-fed FIFOs); jsmolka `arm`/`thumb`/`memory`/`bios`/`save/*`/
-  `ppu/*` and all five FuzzARM ROMs pass. **G8/G9:** `gb-sdl` plays `.gba` files (sound, battery saves, no states);
+  0-5, sprites (regular + affine), windows, blending and mosaic, sound (4 PSG channels, 2 DMA-fed FIFOs), the GPIO
+  port with the cartridge real-time clock (G10); jsmolka `arm`/`thumb`/`memory`/`bios`/`save/*`/
+  `ppu/*` and all five FuzzARM ROMs pass. **G8-G10:** `gb-sdl` plays `.gba` files (sound, battery saves, cartridge
+  clock kept in `<game>.rtc`, no states);
   Owner GBA ROMs 1 and 2 boot, play, save and reload headlessly with no core change and no warnings.
   `gba-cli run <rom> --frames N` with traces, verdict registers, saves, screenshots/`--compare`/hashes and debug
   dumps (`--dump-layers/-tiles/-bgmap/-palette/-oam/-io/-mem`) runs ROMs headlessly. Instructions: `CLAUDE.md`, then the current phase file in
   `docs/phases/`. Phase index is in `CLAUDE.md` section 11.
 - **Checks:** `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`,
-  `scripts/run_all_tests.sh` (G9: 684 passed, 0 failed, 2 deliberate skips, 8 min 49 s; Game Boy core rows unchanged), `scripts/check_docs.sh`. Build and test in WSL:
+  `scripts/run_all_tests.sh` (G10: 711 passed, 0 failed, 2 deliberate skips, 9 min 02 s; Game Boy core rows unchanged), `scripts/check_docs.sh`. Build and test in WSL:
   `wsl bash -lc "cd /mnt/c/Users/jacop/Desktop/projects/GB_SD_emulator && CARGO_TARGET_DIR=~/gb-target scripts/run_all_tests.sh"`.
 - **Git:** `master` tracks `origin/master`. The remote tag `game_boy_emulator_released` exists. Commits and phase
   tags are local until the owner says to push (CLAUDE.md section 7, rule 9).
@@ -38,7 +40,7 @@ Game Boy project's full log (678 lines) is archived at `docs/archive/gb_markdown
 - [x] G7 PPU II (evidence: `docs/log/gba-07.md`; screenshot review delegated by the owner to the agent 2026-11-28): sprites, windows, blending, mosaic
 - [x] G8 First playable (evidence: `docs/log/gba-08.md`; owner-reported on the Deck 2026-11-28, session log waived, replay screenshots delegated): GBA in `gb-sdl`, owner GBA ROMs 1 + 2
 - [x] G9 Audio (evidence: `docs/log/gba-09.md`; owner-reported fine 2026-11-28, Deck test waived by the owner): PSG, FIFOs, sound DMA, `--wav`, audio-paced frontend
-- [ ] G10 Cartridge RTC (**needed**: owner GBA ROM 2 has one)
+- [x] G10 Cartridge RTC (evidence: `docs/log/gba-10.md`; owner gate waived 2026-11-28, agent's checks accepted): GPIO + S-3511, `.rtc` sidecar; owner GBA ROM 2's clock set and relaunch checked by the agent
 - [ ] G11 Save states
 - [ ] G12 Accuracy triage and performance
 - [ ] G13 Polish, robustness, packaging, documentation, release
@@ -93,6 +95,14 @@ Change one only with a dated note here saying why.
   - Unimplemented sound-driver/MultiBoot/HardReset/CustomHalt SWIs stay logged-and-ignored (no owner game calls them).
   - Local replays: one `tests/expected/local/` folder for both consoles; the ROM extension found decides which test
     runs an entry. GBA replays run in parallel threads (about 36 s for both).
+- **G10 decisions (2026-11-28, details in `docs/log/gba-10.md`):**
+  - Chip time = `base + offset + cycles / 16777216` (2000-2099); writes change only `offset`. The frontend stamps
+    `base` (host UTC) at load and keeps `offset` in `<save>.rtc` (`gba-rtc 1` / `offset_seconds=N`), written only
+    when it changes; `--record` and headless runs use the fixed base 2000-01-01 00:00:00.
+  - Power-on chip = good battery: 24-hour mode, no power-off flag. Weekday derived (0 = Sunday, unverified).
+    Control register not persisted. GPIO present on every cartridge, all ROM mirrors, 8-bit writes ignored.
+  - Owner GBA ROM 2 resets the chip in its new-game sequence; with a working clock its text timing shifts, so three approved
+    `owner_gba_2` hashes were re-recorded (2500, 9000; 6000 moved to 6100), same scenes, screenshots reviewed.
 - **G9 decisions (2026-11-28, details in `docs/log/gba-09.md`):**
   - `apu/` owns I/O 0x060-0x0A7; PSG code adapted from `gb-core` (periods x4, two wave banks). The 512 Hz frame
     sequencer is a bus event; the mixer runs on a fixed 64-cycle grid (262144 Hz) caught up lazily (before sound
@@ -139,6 +149,8 @@ Change one only with a dated note here saying why.
     jsmolka `t052` actually runs in bitmap mode 4 (its `bic` leaves bit 2), noted in the log.
 
 ## Owner inputs
+- [x] G10 owner gate (2026-11-28): "I accept your checks": the agent's owner GBA ROM 2 clock-set/relaunch check and frontend
+      `.rtc` checks replace the owner-reported test (waiver).
 - [x] G9 owner gate (2026-11-28): "the audio seem fine". Deck test waived after a clean first desktop run; the agent
       runs desktop checks itself (real audio through WSLg PulseAudio).
 - [x] GBA games (2026-11-28): the ROMs in `roms/`. `owner_gba_1.gba` = OWNER GBA 1, ABDE, Flash 128 K, no RTC;
@@ -154,7 +166,7 @@ Change one only with a dated note here saying why.
   the Game Boy project closed. Check CI status with the owner once.
 - Known Game Boy accuracy failures are listed in `docs/ACCURACY.md`; they are not GBA work.
 
-## Stand-ins open after G9 (`grep -rn "STAND-IN\|TEST-ONLY" crates/`; none for phases 3-9)
+## Stand-ins open after G10 (`grep -rn "STAND-IN\|TEST-ONLY" crates/`; none for phases 3-10)
 - Logged and ignored by decision (G8, not a stand-in): SWIs 1Ah-1Eh, 20h-2Ah (sound driver, MultiBoot, HardReset,
   CustomHalt) warn once and return.
 - phase 11: save states (core and `GbaConsole`).
@@ -165,7 +177,6 @@ Change one only with a dated note here saying why.
 ## TODO carried to later phases
 - If a game hangs while saving, revisit the instant-completion and Flash-ID decisions (G5 log, decisions 1-2);
   Owner GBA ROMs 1 and 2 save fine.
-- G10: owner GBA ROM 2's RTC (sidecar `.rtc` offset file, as planned).
 
 ## Next (resume here)
-1. G10 (owner GBA ROM 2's cartridge RTC): read `docs/phases/gba-10-rtc.md` and start.
+1. G11 (save states): read `docs/phases/gba-11-save-states.md` and start.

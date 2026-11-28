@@ -1,10 +1,10 @@
 # Accuracy scoreboard
 
-Produced by `scripts/run_all_tests.sh` (run in WSL Ubuntu, rustc 1.100.0, Game Boy test ROMs v7.0 and the pinned GBA test ROMs present) on 2026-11-28 (GBA phase G9, automated part: sound; 8 min 49 s).
+Produced by `scripts/run_all_tests.sh` (run in WSL Ubuntu, rustc 1.100.0, Game Boy test ROMs v7.0 and the pinned GBA test ROMs present) on 2026-11-28 (GBA phase G10: cartridge real-time clock; 9 min 02 s).
 A "passed" test in a *recorded* sweep (Mooneye CGB, `cgb_sound`, `dmg_sound`, `acceptance/ppu`) means the recorded
 results did not change; the per-ROM detail is under the table. SKIPPED counts tests that skipped for a missing ROM:
 the two skips are the deliberate missing-ROM tests in `harness_smoke` (Game Boy) and `gba_harness` (GBA).
-The Game Boy rows are unchanged since phase G1 (which added 9 `gb_sdl` unit tests); the rows from `unit: gba_cli` down to `saves` are the GBA work (G7 added `ppu_objects`, `ppu_effects` and 19 unit tests; G8 added `gba_local`, the owner's local GBA replays, 5 `gba_core` and 8 `gb_sdl` unit tests; G9 added `audio_fifo`, `audio_determinism`, the GBA `wav` test, 38 `gba_core` and 1 `gb_sdl` unit tests, and dropped 1 `gba_cli` test with the "not implemented until phase" refusal).
+The Game Boy rows are unchanged since phase G1 (which added 9 `gb_sdl` unit tests); the rows from `unit: gba_cli` down to `saves` are the GBA work (G7 added `ppu_objects`, `ppu_effects` and 19 unit tests; G8 added `gba_local`, the owner's local GBA replays, 5 `gba_core` and 8 `gb_sdl` unit tests; G9 added `audio_fifo`, `audio_determinism`, the GBA `wav` test, 38 `gba_core` and 1 `gb_sdl` unit tests, and dropped 1 `gba_cli` test with the "not implemented until phase" refusal; G10 added `rtc`, 16 `gba_core` and 6 `gb_sdl` unit tests).
 
 ```
 suite                               passed  failed ignored  SKIPPED
@@ -26,11 +26,11 @@ gb_local                            2       0       0        0
 robustness                               7       0       0        0
 save_roundtrip                           5       0       0        0
 save_state                              18       0       0        0
-unit: gb_sdl                            93       0       0        0
+unit: gb_sdl                            99       0       0        0
 unit: gba_cli                           15       0       0        0
 jsmolka_screens                          2       0       0        0
 wav                                      2       0       0        0
-unit: gba_core                         229       0       0        0
+unit: gba_core                         245       0       0        0
 audio_determinism                        2       0       0        0
 audio_fifo                               4       0       0        0
 bios_swi                                 9       0       0        0
@@ -48,10 +48,11 @@ ppu_effects                              6       0       0        0
 ppu_objects                              8       0       0        0
 ppu_render                               8       0       0        0
 ppu_timing                               3       0       0        0
+rtc                                      5       0       0        0
 saves                                    6       0       0        0
 doc-tests gb_core                        0       0       0        0
 doc-tests gba_core                       0       0       0        0
-TOTAL                                  684       0       0        2
+TOTAL                                  711       0       0        2
 
 per-ROM summaries printed by the sweeps:
   mem_timing

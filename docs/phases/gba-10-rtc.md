@@ -49,10 +49,13 @@ Boy RTC design notes: `docs/archive/gb_markdowns/PROGRESS_gb.md` ("RTC save form
   ignore writes and log one warning if a game enables them.
 
 ## Gate (definition of done)
-- [ ] Protocol, BCD, offset-persistence and determinism tests pass.
-- [ ] If an owner game uses the RTC: clock set and survives a relaunch (**owner-reported**).
-- [ ] Earlier gates, Game Boy totals unchanged; fmt, clippy, scoreboard green.
-- [ ] Docs, log, checklist, `PROGRESS.md`, tag `gba-phase-10-done` (or `gba-phase-10-skipped` per above).
+- [x] Protocol, BCD, offset-persistence and determinism tests pass (evidence: `docs/log/gba-10.md`, "Tests").
+- [x] If an owner game uses the RTC: clock set and survives a relaunch (**owner-reported**). Owner GBA ROM 2 uses it;
+      the agent checked it headlessly (wall clock set to 10:00, relaunch 3.5 h later reads about 1:30 PM) and the
+      `.rtc` file path in the real frontend; **waived by the owner 2026-11-28** ("I accept your checks"; evidence:
+      `docs/log/gba-10.md`, "Owner gate").
+- [x] Earlier gates, Game Boy totals unchanged; fmt, clippy, scoreboard green (evidence: `docs/log/gba-10.md`, "Scoreboard").
+- [x] Docs, log, checklist, `PROGRESS.md`, tag `gba-phase-10-done`.
 
 ## Out of scope
 Alarm interrupts beyond what the docs require for a game, other GPIO peripherals.
