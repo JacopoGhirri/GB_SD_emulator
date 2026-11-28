@@ -1,6 +1,7 @@
-# Game Boy / Game Boy Color emulator (Rust)
+# Game Boy / Game Boy Color / Game Boy Advance emulator (Rust)
 
-A Game Boy (DMG) and Game Boy Color (CGB) emulator written in Rust, built as a learning project:
+A Game Boy (DMG) and Game Boy Color (CGB) emulator written in Rust, now growing Game Boy Advance
+support, built as a learning project:
 readable code, hardware behaviour explained in comments, and every claim backed by a test.
 It plays owner GB ROMs 1 and 2 and owner GBC ROM 1 with battery saves and the real-time clock, runs on a
 **Steam Deck** (gamepad and sound), and passes the standard community test ROMs it was built
@@ -8,15 +9,16 @@ against (Blargg, Mooneye, acid2). The exact scoreboard, including what still fai
 [docs/ACCURACY.md](docs/ACCURACY.md).
 
 > **Status: Game Boy and Game Boy Color are finished and released** (git tag `game_boy_emulator_released`).
-> **Game Boy Advance support is in progress** (phase G7 done: the ARM7TDMI CPU runs headlessly on the real memory
+> **Game Boy Advance support is in progress** (phase G8: GBA games are playable in the frontend, silent for now,
+> with battery saves; owner GBA ROMs 1 and 2 boot, play, save and reload. Under the hood the ARM7TDMI CPU runs on the real memory
 > map with I/O registers, interrupts, timers, keypad, HALT, the four DMA channels, a high-level BIOS (system
 > calls in Rust; an own BIOS dump can be used instead), SRAM, Flash and EEPROM saves, and the whole display: LCD
 > timing, backgrounds in all six video modes (text, rotation/scaling, bitmap), sprites, windows, blending and
-> mosaic. It passes the jsmolka `arm`/`thumb`/`memory`/`bios`/`save`/`ppu` and FuzzARM tests; there is no sound
-> or frontend support yet):
+> mosaic. It passes the jsmolka `arm`/`thumb`/`memory`/`bios`/`save`/`ppu` and FuzzARM tests; sound, the
+> cartridge clock and save states are still to come):
 > it is a new `gba-core` crate in this workspace, to be played through the same frontend. Headless runner:
 > see [below](#headless-runner). The plan is in [docs/phases/](docs/phases/) (phases G0-G13) and
-> the rules for the work are in [CLAUDE.md](CLAUDE.md). See [PROGRESS.md](PROGRESS.md) for the current phase; until it says otherwise `.gba` files are not supported.
+> the rules for the work are in [CLAUDE.md](CLAUDE.md). See [PROGRESS.md](PROGRESS.md) for the current phase.
 
 | Game list | dmg-acid2 | cgb-acid2 |
 |---|---|---|
@@ -40,7 +42,8 @@ the PPU is right. No commercial game is shown anywhere in this repository.*
 - **Save states**: nine slots per game, versioned and checksummed; a damaged or foreign state is
   refused without touching the running game.
 - **Frontend (`gb-sdl`)**: a game list, gamepad and keyboard input with a config file, pause,
-  reset, slow motion, screenshots, quick save and load.
+  reset, slow motion, screenshots, quick save and load. It also plays `.gba` files (no sound or
+  save states for them yet; battery saves work; an own GBA BIOS dump is optional, `bios =` in the config).
 - **Deterministic**: the same ROM and the same button presses always give the same pictures and
   audio, so a recorded playthrough replays identically (`gb-sdl --record`, `gb-cli --input`).
 - **Safe by construction**: the core has no dependencies, no `unsafe`, no threads and no I/O.
@@ -60,7 +63,7 @@ runner need nothing else. On Windows, build and run inside WSL.
 ```sh
 cargo build --release -p gb-sdl
 
-# Put your own dumped ROMs (.gb / .gbc) in games/ next to the program, then:
+# Put your own dumped ROMs (.gb / .gbc / .gba) in games/ next to the program, then:
 mkdir -p games && cp ~/my-roms/*.gb* games/
 cargo run --release -p gb-sdl -- .          # opens the game list for this folder
 
@@ -114,8 +117,8 @@ cargo run -p gb-cli -- run game.gb --frames 600 --compare expected.png
 cargo run -p gb-cli -- run --help                            # serial output, traces, WAV, input scripts, ...
 ```
 
-The Game Boy Advance runner (`gba-cli`, work in progress) works the same way and adds debug dumps,
-written after the run:
+The Game Boy Advance runner (`gba-cli`, work in progress) works the same way (including `--input`
+scripts recorded with `gb-sdl --record`) and adds debug dumps, written after the run:
 
 ```sh
 cargo run -p gba-cli -- run game.gba                         # print the header and backup type

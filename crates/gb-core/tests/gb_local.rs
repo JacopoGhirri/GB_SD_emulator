@@ -1,4 +1,5 @@
 //! Local-only game replay tests (phase 5). Never runs in CI: the ROMs are the owner's own.
+//! GBA entries (a `roms/<rom>.gba` exists) are left to `gba-core/tests/gba_local.rs`.
 //!
 //! For every `tests/expected/local/<name>.hashes` it looks for `roms/<rom>.gb` (`<rom>` is `<name>`
 //! up to its first dot, so `owner_gb_1.run2` uses `owner_gb_1.gb`) and
@@ -58,6 +59,10 @@ fn approved_replays_match() {
         let name = path.file_stem().unwrap().to_string_lossy().into_owned();
         let rom_name = name.split('.').next().unwrap_or(&name);
         let rom_path = root.join("roms").join(format!("{rom_name}.gb"));
+        let gba_rom = |dir: &str| root.join(dir).join(format!("{rom_name}.gba")).is_file();
+        if !rom_path.is_file() && (gba_rom("roms") || gba_rom("games")) {
+            continue; // a GBA replay (gba-core's gba_local.rs runs it)
+        }
         let input_path = dir.join(format!("{name}.input"));
         let (Ok(rom), Ok(input)) = (
             std::fs::read(&rom_path),

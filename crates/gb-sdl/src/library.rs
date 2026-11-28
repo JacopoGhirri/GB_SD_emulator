@@ -1,5 +1,5 @@
-//! Finding the games to list: files with the given extensions (`.gb`, `.gbc`; `.gba` from phase G8)
-//! under the `games/` folder.
+//! Finding the games to list: files with the given extensions (`.gb`, `.gbc`, `.gba`) under the
+//! `games/` folder.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -12,6 +12,16 @@ pub struct Game {
     pub path: PathBuf,
     /// File name without the extension, shown in the list.
     pub name: String,
+}
+
+impl Game {
+    /// The kind of game, shown beside its name: the file extension in capitals (`GB`, `GBC`,
+    /// `GBA`), so a Game Boy and a GBA game with the same name can be told apart.
+    pub fn tag(&self) -> String {
+        self.path
+            .extension()
+            .map_or_else(String::new, |e| e.to_string_lossy().to_ascii_uppercase())
+    }
 }
 
 fn is_game_file(path: &Path, extensions: &[&str]) -> bool {
@@ -66,7 +76,8 @@ fn collect(entries: fs::ReadDir, depth: usize, extensions: &[&str], out: &mut Ve
 mod tests {
     use super::*;
 
-    const GB: &[&str] = crate::console::GAME_EXTENSIONS;
+    const ALL: &[&str] = crate::console::GAME_EXTENSIONS;
+    const GB: &[&str] = &["gb", "gbc"];
 
     fn temp_dir(name: &str) -> PathBuf {
         let d = std::env::temp_dir().join(format!("gb-sdl-lib-{name}-{}", std::process::id()));
@@ -104,6 +115,25 @@ mod tests {
         let games = scan(&d, GB).unwrap();
         assert_eq!(names(&games), ["Alleyway", "color", "mono", "Tetris"]);
         assert_eq!(games[1].path, d.join("color.GBC"));
+        let _ = fs::remove_dir_all(d);
+    }
+
+    #[test]
+    fn the_game_list_shows_all_three_consoles_with_a_tag() {
+        let d = temp_dir("all");
+        for f in [
+            "mono.gb",
+            "color.gbc",
+            "Advance.GBA",
+            "notes.txt",
+            "owner_gba_1.gba.sav",
+        ] {
+            touch(&d.join(f));
+        }
+        let games = scan(&d, ALL).unwrap();
+        assert_eq!(names(&games), ["Advance", "color", "mono"]);
+        let tags: Vec<String> = games.iter().map(Game::tag).collect();
+        assert_eq!(tags, ["GBA", "GBC", "GB"]);
         let _ = fs::remove_dir_all(d);
     }
 

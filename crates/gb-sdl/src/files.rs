@@ -21,7 +21,7 @@ pub fn save_state(
     rom: &Path,
     slot: u8,
 ) -> Result<usize, String> {
-    let data = console.save_state();
+    let data = console.save_state()?;
     let path = layout.state_path(rom, slot);
     write_atomic(&path, &data).map_err(|e| format!("cannot write {}: {e}", path.display()))?;
     Ok(data.len())

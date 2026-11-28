@@ -1,0 +1,11 @@
+# gba-cli run --hash-at values of owner_gba_1.input. Screens: publisher logo, title, professor,
+# name entry, bedroom, start menu, "SAVING...", "saved the game". Reviewed by the agent 2026-11-28;
+# owner approval pending (phase G8 gate).
+400 ec05f8a6c40aa56b
+1000 99bfe871aa116f41
+2200 ffc275e6979a4d7b
+4000 d6cf4c9a3b7a1ff2
+6600 3d9bc1cff7c58734
+6800 92dc970ef5581430
+7250 d1388af6f6e4bc55
+7600 5207fbde48fc6d0a

@@ -147,7 +147,9 @@ pub fn call(cpu: &mut Cpu, bus: &mut Bus, number: u8) {
         }
         n if n <= LAST_SWI => {
             // Sound driver (1Ah-1Eh, 20h-24h, 28h-2Ah), MultiBoot (25h), HardReset (26h),
-            // CustomHalt (27h). STAND-IN(phase 8): implemented when an owner's game needs one.
+            // CustomHalt (27h). Logged and ignored by decision (phase G8): neither owner game
+            // (owner GBA ROMs 1, 2) calls any of them, as their own sound engine runs from the ROM. A
+            // game that does shows this warning, which is the cue to implement that one.
             bus.warn_once(
                 &format!("swi-{n:02x}"),
                 format!("unimplemented SWI 0x{n:02X}: ignored"),

@@ -64,13 +64,14 @@ present, do tasks 1-4 and 8 only, then ask.
       (**owner-reported**, with Deck session logged: copy `gb_log.txt` contents into `docs/log/gba-08.md`).
 - [ ] At least one recorded replay with owner-approved hashes passes in `gba_local.rs`; replay twice gives identical
       hashes (determinism).
-- [ ] No panic or hang over each game's longest replay; `Gba::take_warnings()` output for each game is recorded
-      and every item either fixed or explained.
-- [ ] Per-game-hack grep over `crates/` (game titles, game codes, `title ==`) shows only header printing, fixtures,
-      and the approved table if one exists.
-- [ ] `STAND-IN(phase 8)` items (sound-driver SWIs from G4 task 6): each one a game calls is implemented; the rest
-      are listed in PROGRESS.md as logged-and-ignored.
-- [ ] All earlier ROM gates, Game Boy totals unchanged; fmt, clippy, scoreboard green.
+- [x] No panic or hang over each game's longest replay; `Gba::take_warnings()` output for each game is recorded
+      and every item either fixed or explained. *(2026-11-28: none for either game; `docs/log/gba-08.md`.)*
+- [x] Per-game-hack grep over `crates/` (game titles, game codes, `title ==`) shows only header printing, fixtures,
+      and the approved table if one exists. *(2026-11-28: fixtures and doc examples only; log.)*
+- [x] `STAND-IN(phase 8)` items (sound-driver SWIs from G4 task 6): each one a game calls is implemented; the rest
+      are listed in PROGRESS.md as logged-and-ignored. *(2026-11-28: no game calls one; all logged-and-ignored.)*
+- [x] All earlier ROM gates, Game Boy totals unchanged; fmt, clippy, scoreboard green. *(2026-11-28: 638 passed, 0 failed,
+      2 deliberate skips; Game Boy core rows unchanged; `docs/ACCURACY.md`.)*
 - [ ] Docs, log, checklist, `PROGRESS.md`, tag `gba-phase-8-done`.
 
 ## Out of scope

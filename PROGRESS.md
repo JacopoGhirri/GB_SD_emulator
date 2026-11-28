@@ -1,6 +1,6 @@
 # PROGRESS — Game Boy Advance support
 
-**Current phase:** G8 First playable (G7 done, tag `gba-phase-7-done`). **Last updated:** 2026-11-28.
+**Current phase:** G8 First playable: automated work done, **owner gate open** (play + approve replays). **Last updated:** 2026-11-28.
 
 This file is the *current status page*: keep it under about 150 lines. Real command output and long evidence go in
 `docs/log/gba-NN.md` (one file per phase, you create it); this file only summarises and points there. The finished
@@ -15,12 +15,13 @@ Game Boy project's full log (678 lines) is archived at `docs/archive/gb_markdown
   table, open bus, interrupts, timers and the PPU on an event horizon, keypad, HALT, four DMA channels, a high-level
   BIOS (SWI 00h-19h, 1Fh in Rust), SRAM/Flash/EEPROM backup chips, LCD timing and a scanline renderer for BG modes
   0-5, sprites (regular + affine), windows, blending and mosaic; jsmolka `arm`/`thumb`/`memory`/`bios`/`save/*`/
-  `ppu/*` and all five FuzzARM ROMs pass. No audio or frontend yet.
+  `ppu/*` and all five FuzzARM ROMs pass. **G8:** `gb-sdl` plays `.gba` files (silent, battery saves, no states);
+  Owner GBA ROMs 1 and 2 boot, play, save and reload headlessly with no core change and no warnings.
   `gba-cli run <rom> --frames N` with traces, verdict registers, saves, screenshots/`--compare`/hashes and debug
   dumps (`--dump-layers/-tiles/-bgmap/-palette/-oam/-io/-mem`) runs ROMs headlessly. Instructions: `CLAUDE.md`, then the current phase file in
   `docs/phases/`. Phase index is in `CLAUDE.md` section 11.
 - **Checks:** `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`,
-  `scripts/run_all_tests.sh` (G7 gate: 623 passed, 0 failed, 2 deliberate skips, about 9 min; Game Boy rows unchanged), `scripts/check_docs.sh`. Build and test in WSL:
+  `scripts/run_all_tests.sh` (G8: 638 passed, 0 failed, 2 deliberate skips, 10 min 24 s; Game Boy core rows unchanged), `scripts/check_docs.sh`. Build and test in WSL:
   `wsl bash -lc "cd /mnt/c/Users/jacop/Desktop/projects/GB_SD_emulator && CARGO_TARGET_DIR=~/gb-target scripts/run_all_tests.sh"`.
 - **Git:** `master` tracks `origin/master`. The remote tag `game_boy_emulator_released` exists. Commits and phase
   tags are local until the owner says to push (CLAUDE.md section 7, rule 9).
@@ -34,9 +35,9 @@ Game Boy project's full log (678 lines) is archived at `docs/archive/gb_markdown
 - [x] G5 Backup memory (evidence: `docs/log/gba-05.md`): SRAM, Flash 64/128 K, EEPROM 512 B/8 K; jsmolka save/* pass; `gba-cli --save`
 - [x] G6 PPU I (evidence: `docs/log/gba-06.md`; screenshots owner-approved 2026-11-27): LCD timing, BG modes 0-5, debug dumps; jsmolka bios + ppu pass
 - [x] G7 PPU II (evidence: `docs/log/gba-07.md`; screenshot review delegated by the owner to the agent 2026-11-28): sprites, windows, blending, mosaic
-- [ ] G8 First playable: GBA in the frontend, real games
+- [ ] G8 First playable (evidence: `docs/log/gba-08.md`): GBA in `gb-sdl`, owner GBA ROMs 1 + 2 replays; owner gate open
 - [ ] G9 Audio
-- [ ] G10 Cartridge RTC (conditional: skipped if no owner game needs it)
+- [ ] G10 Cartridge RTC (**needed**: owner GBA ROM 2 has one)
 - [ ] G11 Save states
 - [ ] G12 Accuracy triage and performance
 - [ ] G13 Polish, robustness, packaging, documentation, release
@@ -83,6 +84,14 @@ Change one only with a dated note here saying why.
     17/81 = 8 KiB) or the save-file size; unknown + CPU access = 8 KiB with a warning. EEPROM file = MSB-first blocks.
   - `save_data()` is `None` without a chip or before the EEPROM size is known; wrong-size loads are `SaveError`.
 - **Serialisation per component** in the phase that creates it; G11 hardens and tests it.
+- **G8 decisions (2026-11-28, details in `docs/log/gba-08.md`):**
+  - The console decides acceptable save sizes (`Console::check_save_size`): GB keeps +-48 bytes for the RTC footer,
+    GBA needs the exact chip size (EEPROM of unknown size: 512 or 8192). Saving is enabled from the cartridge's
+    backup type (`has_battery`), not from `save_data()`, which is `None` for an EEPROM until first use.
+  - `bios = path` is relative to the config file; unreadable or not 16384 bytes stops the program before SDL starts.
+  - Unimplemented sound-driver/MultiBoot/HardReset/CustomHalt SWIs stay logged-and-ignored (no owner game calls them).
+  - Local replays: one `tests/expected/local/` folder for both consoles; the ROM extension found decides which test
+    runs an entry. GBA replays run in parallel threads (about 36 s for both).
 - **G6 decisions (2026-11-27, details in `docs/log/gba-06.md`):**
   - The PPU owns palette/VRAM/OAM and LCD registers 0x000-0x057; the bus keeps mirrors, widths and masks. Two
     events per line on the horizon: line start (VCOUNT, VBlank at 160, flag off at 227, VCount match) and HBlank
@@ -121,8 +130,10 @@ Change one only with a dated note here saying why.
     jsmolka `t052` actually runs in bitmap mode 4 (its `bic` leaves bit 2), noted in the log.
 
 ## Owner inputs
-- [ ] GBA game titles and ROM location: **ask at the start of G8, not earlier** (record titles, game codes, detected
-      backup types here).
+- [x] GBA games (2026-11-28): the ROMs in `roms/`. `owner_gba_1.gba` = OWNER GBA 1, ABDE, Flash 128 K, no RTC;
+      `owner_gba_2.gba` = OWNER GBA 2, ABCE, Flash 128 K, cartridge RTC (G10). No game-code table exists.
+- [ ] G8 owner gate: play owner GBA ROMs 1/2 on desktop and Deck (save, quit, relaunch, continue; `gb_log.txt` into the
+      log) and approve the agent-scripted replay screenshots (or record own replays).
 - [ ] Whether the owner wants the mGBA test-suite toolchain installed (G12; default: no).
 - [ ] Whether to push commits and tags (always ask).
 
@@ -131,17 +142,21 @@ Change one only with a dated note here saying why.
   the Game Boy project closed. Check CI status with the owner once.
 - Known Game Boy accuracy failures are listed in `docs/ACCURACY.md`; they are not GBA work.
 
-## Stand-ins open after G7 (`grep -rn "STAND-IN\|TEST-ONLY" crates/`; none for phases 3-7)
-- phase 8: unimplemented SWIs 1Ah-2Ah (sound driver, MultiBoot, HardReset, CustomHalt) warn and return.
-- phase 9: audio; sound registers plain storage; DMA1/2 FIFO trigger. phase 11: save states.
+## Stand-ins open after G8 (`grep -rn "STAND-IN\|TEST-ONLY" crates/`; none for phases 3-8)
+- Logged and ignored by decision (G8, not a stand-in): SWIs 1Ah-1Eh, 20h-2Ah (sound driver, MultiBoot, HardReset,
+  CustomHalt) warn once and return.
+- phase 9: audio; sound registers plain storage; DMA1/2 FIFO trigger; `GbaConsole::produces_audio` (frontend).
+- phase 11: save states (core and `GbaConsole`).
 - phase 12: open-bus per-region Thumb variants; prefetch buffer (WAITCNT bit 14 stored only); MEMCNT bits 0/5; HLE SWI
   cycle costs.
 - TEST-ONLY (permanent, `cfg(test)`): `timer::ReferenceTimers` and the bus reference mode (horizon check).
 
 ## TODO carried to later phases
-- G8: frontend `.sav` handling for GBA (`.sav.bad` on wrong size, 30 s / focus / signal flushes) through
-  `Gba::save_data`/`load_save_data`/`take_save_dirty`; if a game hangs while saving, revisit the instant-completion
-  and Flash-ID decisions (G5 log, decisions 1-2).
+- If a game hangs while saving, revisit the instant-completion and Flash-ID decisions (G5 log, decisions 1-2);
+  Owner GBA ROMs 1 and 2 save fine.
+- G10: owner GBA ROM 2's RTC (sidecar `.rtc` offset file, as planned).
 
 ## Next (resume here)
-1. Read `docs/phases/gba-08-first-playable.md` and start G8 (first ask the owner for their GBA game titles).
+1. G8 owner gate: wait for the owner's desktop/Deck play report and replay approval; then tick the gate, tag
+   `gba-phase-8-done`. If the owner finds a bug: reproduce with `gb-sdl --record` + `gba-cli --input`, fix, log.
+2. Then G9 (audio).

@@ -136,6 +136,9 @@ const REMOVED_SETTINGS: &[&str] = &[
     "pad.fast_forward",
 ];
 
+/// Size of the GBA BIOS ROM (GBATEK "GBA Memory Map": 00000000-00003FFF).
+const GBA_BIOS_SIZE: usize = 16 * 1024;
+
 #[derive(Clone, Debug)]
 pub struct Config {
     pub scale: u32,
@@ -146,6 +149,9 @@ pub struct Config {
     pub slow_mo_speed: f64,
     /// Index into `palette::PALETTES` (DMG colour scheme).
     pub palette: usize,
+    /// The user's own GBA BIOS image (`bios = path`). `None` = built-in high-level BIOS. A relative
+    /// path is resolved against the config file's folder by `load`.
+    pub bios: Option<PathBuf>,
     pub(crate) key_overrides: Vec<(&'static str, Vec<Keycode>)>,
     pub(crate) pad_overrides: Vec<(&'static str, Vec<Button>)>,
 }
@@ -159,6 +165,7 @@ impl Default for Config {
             volume: 1.0,
             slow_mo_speed: 0.25,
             palette: 0,
+            bios: None,
             key_overrides: Vec::new(),
             pad_overrides: Vec::new(),
         }
@@ -214,6 +221,7 @@ impl Config {
                     .ok_or("scale must be an integer from 1 to 20")?;
             }
             "fullscreen" => self.fullscreen = parse_bool(key, value)?,
+            "bios" => self.bios = (!value.is_empty()).then(|| PathBuf::from(value)),
             "swap_ab" => self.swap_ab = parse_bool(key, value)?,
             "volume" => {
                 self.volume = value
@@ -276,12 +284,33 @@ impl Config {
         };
         let text = std::fs::read_to_string(&path)
             .map_err(|e| vec![format!("cannot read config {}: {e}", path.display())])?;
-        let cfg = Config::parse(&text).map_err(|errs| {
+        let mut cfg = Config::parse(&text).map_err(|errs| {
             errs.into_iter()
                 .map(|e| format!("{}: {e}", path.display()))
                 .collect::<Vec<_>>()
         })?;
+        if let (Some(bios), Some(dir)) = (cfg.bios.as_mut(), path.parent()) {
+            *bios = dir.join(&*bios); // an absolute `bios` path stays as it is
+        }
         Ok((cfg, Some(path)))
+    }
+
+    /// Read the GBA BIOS image named by `bios`, if any. Set but unusable is an error (the user
+    /// asked for it, so silently using the built-in BIOS instead would hide the mistake).
+    pub fn read_bios(&self) -> Result<Option<Vec<u8>>, String> {
+        let Some(path) = &self.bios else {
+            return Ok(None);
+        };
+        let image = std::fs::read(path)
+            .map_err(|e| format!("config: bios = {}: cannot read it: {e}", path.display()))?;
+        if image.len() != GBA_BIOS_SIZE {
+            return Err(format!(
+                "config: bios = {}: a GBA BIOS has {GBA_BIOS_SIZE} bytes, this file has {}",
+                path.display(),
+                image.len()
+            ));
+        }
+        Ok(Some(image))
     }
 }
 
@@ -538,6 +567,7 @@ scale = 4"
             (parsed.volume, parsed.slow_mo_speed),
             (d.volume, d.slow_mo_speed)
         );
+        assert_eq!(parsed.bios, d.bios);
         let (bp, bd) = (Bindings::new(&parsed), Bindings::new(&d));
         assert_eq!(bp.keys, bd.keys, "key defaults in the template differ");
         assert_eq!(bp.pads, bd.pads, "pad defaults in the template differ");
@@ -546,6 +576,40 @@ scale = 4"
             assert!(template.contains(&format!("# key.{name} =")), "key.{name}");
             assert!(template.contains(&format!("# pad.{name} =")), "pad.{name}");
         }
+    }
+
+    #[test]
+    fn bios_setting_is_optional_and_checked_when_set() {
+        assert_eq!(Config::parse("").unwrap().read_bios(), Ok(None));
+        assert_eq!(
+            Config::parse(
+                "bios =
+"
+            )
+            .unwrap()
+            .bios,
+            None
+        );
+        let dir = std::env::temp_dir().join(format!("gb-sdl-bios-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let ini = dir.join("config.ini");
+        std::fs::write(
+            &ini,
+            "bios = my_bios.bin
+",
+        )
+        .unwrap();
+        // Relative to the config file, not to the working directory.
+        let (cfg, _) = Config::load(Some(&ini)).unwrap();
+        assert_eq!(cfg.bios, Some(dir.join("my_bios.bin")));
+        let err = cfg.read_bios().unwrap_err();
+        assert!(err.contains("cannot read"), "{err}");
+        std::fs::write(dir.join("my_bios.bin"), [0u8; 100]).unwrap();
+        let err = cfg.read_bios().unwrap_err();
+        assert!(err.contains("16384 bytes"), "{err}");
+        std::fs::write(dir.join("my_bios.bin"), vec![0u8; 16384]).unwrap();
+        assert_eq!(cfg.read_bios().unwrap().map(|b| b.len()), Some(16384));
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]

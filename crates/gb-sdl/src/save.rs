@@ -49,6 +49,8 @@ pub struct SaveFile {
     has_rtc: bool,
     last_written: Vec<u8>,
     last_flush: Instant,
+    /// A write failed: try again at the next flush even if the console reports no new change.
+    retry: bool,
 }
 
 impl SaveFile {
@@ -62,47 +64,33 @@ impl SaveFile {
             has_rtc: false,
             last_written: Vec::new(),
             last_flush: Instant::now(),
+            retry: false,
         }
     }
 
     /// Load an existing save (if any) into the console. Problems are reported on stderr and never
-    /// abort: a corrupt save is moved to `<rom>.sav.bad` instead of being overwritten.
+    /// abort: a save of the wrong size, or one the console refuses, is moved to `<rom>.sav.bad`
+    /// instead of being loaded or overwritten.
     pub fn open(path: &Path, console: &mut dyn Console) -> SaveFile {
-        let path = path.to_path_buf();
-        let expected = console.save_data().map(|d| d.len());
-        let enabled = expected.is_some();
+        let enabled = console.has_battery();
         let mut file = SaveFile {
-            path,
+            path: path.to_path_buf(),
             enabled,
             has_rtc: console.has_rtc(),
             last_written: Vec::new(),
             last_flush: Instant::now(),
+            retry: false,
         };
         if !enabled {
             return file;
         }
-        let expected = expected.unwrap_or(0);
         match fs::read(&file.path) {
             Ok(data) => {
-                // The RTC footer may be 44 or 48 bytes, so accept a small range above RAM size.
-                let plausible =
-                    data.len() >= expected.saturating_sub(48) && data.len() <= expected + 48;
-                if !plausible {
-                    let bad = file.path.with_extension("sav.bad");
-                    eprintln!(
-                        "warning: {} has {} bytes, expected about {}. Not loading it; moved to {}.",
-                        file.path.display(),
-                        data.len(),
-                        expected,
-                        bad.display()
-                    );
-                    if let Err(e) = fs::rename(&file.path, &bad) {
-                        eprintln!("warning: could not move the bad save aside: {e}");
-                    }
+                if let Err(why) = console.check_save_size(data.len()) {
+                    file.move_aside(&format!("has {} bytes, {why}", data.len()));
+                } else if let Err(e) = console.load_save_data(&data) {
+                    file.move_aside(&e);
                 } else {
-                    if let Err(e) = console.load_save_data(&data) {
-                        eprintln!("warning: {}: {e}", file.path.display());
-                    }
                     file.last_written = data;
                     if let Some(secs) = console.rtc_catch_up(unix_now()) {
                         eprintln!("RTC advanced by {secs} s of real time since the last session");
@@ -115,12 +103,29 @@ impl SaveFile {
         file
     }
 
+    /// Rename an unusable save to `<rom>.sav.bad` so that the game's next save cannot destroy it.
+    fn move_aside(&self, why: &str) {
+        let bad = self.path.with_extension("sav.bad");
+        eprintln!(
+            "warning: {} {why}. Not loading it; moved to {}.",
+            self.path.display(),
+            bad.display()
+        );
+        if let Err(e) = fs::rename(&self.path, &bad) {
+            eprintln!("warning: could not move the bad save aside: {e}");
+        }
+    }
+
     /// Write the save if it changed since the last write (`force` skips the 30 s timer).
     pub fn flush(&mut self, console: &mut dyn Console, force: bool) {
         if !self.enabled || (!force && self.last_flush.elapsed() < FLUSH_INTERVAL) {
             return;
         }
         self.last_flush = Instant::now();
+        // Cheap check first: a GBA reports whether its backup chip was written at all.
+        if !console.take_save_dirty() && !self.retry {
+            return;
+        }
         console.rtc_stamp(unix_now());
         let Some(mut data) = console.save_data() else {
             return;
@@ -131,8 +136,10 @@ impl SaveFile {
         }
         if let Err(e) = write_atomic(&self.path, &data) {
             eprintln!("error: could not write {}: {e}", self.path.display());
+            self.retry = true;
             return;
         }
+        self.retry = false;
         std::mem::swap(&mut self.last_written, &mut data);
     }
 
@@ -177,6 +184,51 @@ mod tests {
         write_atomic(&p, b"two!").unwrap();
         assert_eq!(fs::read(&p).unwrap(), b"two!");
         assert!(!dir.join("g.gb.sav.tmp").exists());
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    fn sram_console() -> Box<dyn Console> {
+        let rom = crate::console::spin_rom(Some(b"SRAM_V113"));
+        crate::console::open_console(Path::new("g.gba"), rom, None).unwrap()
+    }
+
+    #[test]
+    fn a_gba_save_of_the_wrong_size_is_moved_aside_not_loaded() {
+        let dir = temp_dir("gba-bad");
+        let p = dir.join("g.gba.sav");
+        // 48 bytes more than the chip: a Game Boy RTC footer would be tolerated, a GBA save is not.
+        fs::write(&p, vec![7u8; 32 * 1024 + 48]).unwrap();
+        let mut c = sram_console();
+        let mut file = SaveFile::open(&p, c.as_mut());
+        assert!(!p.exists(), "moved away");
+        assert_eq!(
+            fs::read(dir.join("g.gba.sav.bad")).unwrap().len(),
+            32 * 1024 + 48
+        );
+        assert_eq!(
+            c.save_data().unwrap()[0],
+            0xFF,
+            "not loaded: the chip is still blank"
+        );
+        // The next save goes to a fresh file; the bad one is never overwritten.
+        file.flush(c.as_mut(), true);
+        assert_eq!(fs::read(dir.join("g.gba.sav.bad")).unwrap()[0], 7);
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_gba_save_of_the_right_size_loads_and_is_not_rewritten_unchanged() {
+        let dir = temp_dir("gba-good");
+        let p = dir.join("g.gba.sav");
+        fs::write(&p, vec![0x42u8; 32 * 1024]).unwrap();
+        let mut c = sram_console();
+        let mut file = SaveFile::open(&p, c.as_mut());
+        assert_eq!(c.save_data().unwrap(), vec![0x42u8; 32 * 1024]);
+        let _ = c.take_save_dirty();
+        fs::remove_file(&p).unwrap();
+        // Nothing changed since loading: even a forced flush (quit) writes nothing.
+        file.flush(c.as_mut(), true);
+        assert!(!p.exists());
         let _ = fs::remove_dir_all(dir);
     }
 

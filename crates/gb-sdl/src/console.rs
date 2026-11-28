@@ -1,18 +1,19 @@
 //! The frontend's view of "a console": everything `game.rs`, `audio.rs`, `save.rs` and `files.rs`
 //! need from an emulator core, behind one small trait, so the game loop does not care which
-//! machine runs. Phase G1 has one implementation (Game Boy / Game Boy Color); the Game Boy
-//! Advance adapter arrives in phase G8. One dynamic call per frame is far below the cost of
+//! machine runs. Two implementations: Game Boy / Game Boy Color (`GbConsole`, phase G1) and Game
+//! Boy Advance (`GbaConsole`, phase G8). One dynamic call per frame is far below the cost of
 //! emulating the frame, so a trait object is fine.
 
 use std::path::Path;
 
 use gb_core::{Buttons, Cartridge, GameBoy};
+use gba_core::{BackupType, Bios, Gba, GbaConfig, Keys};
 
 /// Picture size of the game list (and of the Game Boy): the list is drawn as a 160x144 picture.
 pub const MENU_SIZE: (usize, usize) = (160, 144);
 
-/// File extensions the game list shows (lower case). `.gba` is added in phase G8.
-pub const GAME_EXTENSIONS: &[&str] = &["gb", "gbc"];
+/// File extensions the game list shows (lower case).
+pub const GAME_EXTENSIONS: &[&str] = &["gb", "gbc", "gba"];
 
 /// The ten GBA buttons (the Game Boy has the first eight). The low eight bits use the same layout
 /// as `gb_core::Buttons`, so the Game Boy adapter is a mask.
@@ -40,6 +41,28 @@ impl Pad {
     pub fn gb_mask(self) -> u8 {
         self.to_gb().0
     }
+
+    /// The GBA's ten buttons. Its KEYINPUT order (A, B, Select, Start, Right, Left, Up, Down,
+    /// R, L) differs from the Game Boy order used by `Pad`, so each bit is moved by name.
+    pub fn to_gba(self) -> Keys {
+        const MAP: [(u16, u16); 10] = [
+            (Pad::RIGHT, Keys::RIGHT),
+            (Pad::LEFT, Keys::LEFT),
+            (Pad::UP, Keys::UP),
+            (Pad::DOWN, Keys::DOWN),
+            (Pad::A, Keys::A),
+            (Pad::B, Keys::B),
+            (Pad::SELECT, Keys::SELECT),
+            (Pad::START, Keys::START),
+            (Pad::R, Keys::R),
+            (Pad::L, Keys::L),
+        ];
+        Keys(
+            MAP.iter()
+                .filter(|(pad, _)| self.0 & pad != 0)
+                .fold(0, |keys, (_, key)| keys | key),
+        )
+    }
 }
 
 pub trait Console {
@@ -58,6 +81,19 @@ pub trait Console {
     /// Battery backup bytes; `None` if the cartridge has no battery.
     fn save_data(&self) -> Option<Vec<u8>>;
     fn load_save_data(&mut self, data: &[u8]) -> Result<(), String>;
+    /// Whether the cartridge has battery-backed memory, even if `save_data` has nothing to give
+    /// yet (a GBA EEPROM's size is unknown until the game first talks to it).
+    fn has_battery(&self) -> bool {
+        self.save_data().is_some()
+    }
+    /// Whether a save file of `len` bytes belongs to this cartridge; the error says what was
+    /// expected. A file that fails this is moved aside to `.sav.bad`, never loaded.
+    fn check_save_size(&self, len: usize) -> Result<(), String>;
+    /// False when the battery memory certainly did not change since the last call (saves
+    /// comparing the whole save every flush). The default is "maybe changed".
+    fn take_save_dirty(&mut self) -> bool {
+        true
+    }
     /// Real-time clock on the cartridge (Game Boy MBC3). The core never reads a clock; the
     /// frontend stamps the save and advances the clock on load.
     fn has_rtc(&self) -> bool {
@@ -69,28 +105,39 @@ pub trait Console {
     }
     /// Stamp the save data with the current time (before `save_data` is read).
     fn rtc_stamp(&mut self, _now: u64) {}
-    fn save_state(&self) -> Vec<u8>;
+    fn save_state(&self) -> Result<Vec<u8>, String>;
     /// A failed load leaves the machine unchanged.
     fn load_state(&mut self, bytes: &[u8]) -> Result<(), String>;
     /// Whether the DMG colour scheme recolours this picture (not for Game Boy Color games).
     fn dmg_palette_applies(&self) -> bool;
     fn title(&self) -> String;
-    /// Whether `--record` input scripts exist for this console (Game Boy only for now).
-    fn supports_recording(&self) -> bool;
+    /// The buttons as an input-script field (`A+START`, `-`), in this console's script format.
+    fn script_buttons(&self, pad: Pad) -> String;
+    /// One-time notes from the core (unimplemented BIOS call, unknown save type, ...), drained.
+    fn take_warnings(&mut self) -> Vec<String> {
+        Vec::new()
+    }
 }
 
 /// Picks the core from the file extension and builds the machine. An unknown extension is tried
-/// as a Game Boy ROM, as before this abstraction existed.
-pub fn open_console(path: &Path, rom: Vec<u8>) -> Result<Box<dyn Console>, String> {
+/// as a Game Boy ROM, as before this abstraction existed. `gba_bios` is the user's BIOS image
+/// (config key `bios`); without one the GBA core uses its built-in high-level BIOS.
+pub fn open_console(
+    path: &Path,
+    rom: Vec<u8>,
+    gba_bios: Option<&[u8]>,
+) -> Result<Box<dyn Console>, String> {
     let ext = path
         .extension()
         .and_then(|e| e.to_str())
         .map(str::to_ascii_lowercase);
     match ext.as_deref() {
-        Some("gba") => Err(format!(
-            "cannot load {}: Game Boy Advance games are not supported yet",
-            path.display()
-        )),
+        Some("gba") => {
+            let cart = gba_core::Cartridge::from_bytes(rom)
+                .map_err(|e| format!("cannot load {}: {e}", path.display()))?;
+            let bios = gba_bios.map_or(Bios::Hle, |image| Bios::Image(image.to_vec()));
+            Ok(Box::new(GbaConsole::new(cart, bios)))
+        }
         _ => {
             let cart = Cartridge::from_bytes(rom)
                 .map_err(|e| format!("cannot load {}: {e}", path.display()))?;
@@ -147,6 +194,16 @@ impl Console for GbConsole {
         self.gb.load_save_ram(data);
         Ok(())
     }
+    fn check_save_size(&self, len: usize) -> Result<(), String> {
+        // The RTC footer may be 44 or 48 bytes, so accept a small range above RAM size.
+        let expected = self.gb.save_ram().len();
+        let plausible = len >= expected.saturating_sub(48) && len <= expected + 48;
+        if plausible {
+            Ok(())
+        } else {
+            Err(format!("expected about {expected}"))
+        }
+    }
     fn has_rtc(&self) -> bool {
         self.gb.cartridge().has_rtc()
     }
@@ -164,8 +221,8 @@ impl Console for GbConsole {
             self.gb.cartridge_mut().set_save_timestamp(now);
         }
     }
-    fn save_state(&self) -> Vec<u8> {
-        self.gb.save_state()
+    fn save_state(&self) -> Result<Vec<u8>, String> {
+        Ok(self.gb.save_state())
     }
     fn load_state(&mut self, bytes: &[u8]) -> Result<(), String> {
         self.gb.load_state(bytes).map_err(|e| e.to_string())
@@ -176,9 +233,125 @@ impl Console for GbConsole {
     fn title(&self) -> String {
         self.gb.cartridge().header().title.clone()
     }
-    fn supports_recording(&self) -> bool {
-        true
+    fn script_buttons(&self, pad: Pad) -> String {
+        gb_core::input_script::format_buttons(pad.gb_mask())
     }
+}
+
+/// Game Boy Advance. Silent until phase G9 (the frontend paces it with its timer).
+pub struct GbaConsole {
+    gba: Gba,
+}
+
+/// Save states for the GBA arrive in phase G11; until then both directions say so.
+const GBA_STATES_LATER: &str = "save states for GBA games are not available yet";
+
+impl GbaConsole {
+    pub fn new(cart: gba_core::Cartridge, bios: Bios) -> GbaConsole {
+        GbaConsole {
+            gba: Gba::new(cart, GbaConfig { bios }),
+        }
+    }
+}
+
+impl Console for GbaConsole {
+    fn size(&self) -> (usize, usize) {
+        (gba_core::SCREEN_WIDTH, gba_core::SCREEN_HEIGHT)
+    }
+    fn run_frame(&mut self) {
+        self.gba.run_frame();
+    }
+    fn framebuffer(&self) -> &[u32] {
+        self.gba.framebuffer()
+    }
+    fn set_pad(&mut self, pad: Pad) {
+        self.gba.set_keys(pad.to_gba());
+    }
+    fn produces_audio(&self) -> bool {
+        // STAND-IN(phase 9): the GBA core makes no sound yet, so the timer paces it.
+        false
+    }
+    fn set_sample_rate(&mut self, _hz: u32) {}
+    fn drain_audio(&mut self, out: &mut Vec<f32>) {
+        self.gba.drain_audio(out);
+    }
+    fn save_data(&self) -> Option<Vec<u8>> {
+        self.gba.save_data()
+    }
+    fn load_save_data(&mut self, data: &[u8]) -> Result<(), String> {
+        self.gba.load_save_data(data).map_err(|e| e.to_string())
+    }
+    fn has_battery(&self) -> bool {
+        self.gba.cartridge().backup_type() != BackupType::None
+    }
+    fn check_save_size(&self, len: usize) -> Result<(), String> {
+        // Saves are raw chip images with no footer, so the size must match exactly
+        // (GBATEK "GBA Cart Backup IDs" lists the chip sizes).
+        let expected: &[usize] = match (self.gba.cartridge().backup_type(), self.save_data()) {
+            (BackupType::None, _) => &[],
+            (_, Some(data)) => return exact_size(len, data.len()),
+            // EEPROM of unknown size: the file decides between the two chips.
+            (BackupType::Eeprom, None) => &[512, 8192],
+            (BackupType::Sram, None) => &[32 * 1024],
+            (BackupType::Flash64, None) => &[64 * 1024],
+            (BackupType::Flash128, None) => &[128 * 1024],
+        };
+        if expected.contains(&len) {
+            Ok(())
+        } else {
+            let sizes: Vec<String> = expected.iter().map(usize::to_string).collect();
+            Err(format!("expected {}", sizes.join(" or ")))
+        }
+    }
+    fn take_save_dirty(&mut self) -> bool {
+        self.gba.take_save_dirty()
+    }
+    fn save_state(&self) -> Result<Vec<u8>, String> {
+        // STAND-IN(phase 11): GBA save states.
+        Err(GBA_STATES_LATER.into())
+    }
+    fn load_state(&mut self, _bytes: &[u8]) -> Result<(), String> {
+        Err(GBA_STATES_LATER.into())
+    }
+    fn dmg_palette_applies(&self) -> bool {
+        false
+    }
+    fn title(&self) -> String {
+        self.gba.cartridge().header().title.clone()
+    }
+    fn script_buttons(&self, pad: Pad) -> String {
+        gba_core::input_script::format_buttons(pad.to_gba().0)
+    }
+    fn take_warnings(&mut self) -> Vec<String> {
+        self.gba.take_warnings()
+    }
+}
+
+fn exact_size(len: usize, expected: usize) -> Result<(), String> {
+    if len == expected {
+        Ok(())
+    } else {
+        Err(format!("expected {expected}"))
+    }
+}
+
+/// TEST-ONLY: tiny GBA ROMs for the frontend's unit tests.
+#[cfg(test)]
+/// A GBA ROM that spins forever: `b .` at the entry point, a valid header, and optionally a
+/// backup ID string (word aligned, as games store it).
+pub(crate) fn spin_rom(backup_id: Option<&[u8]>) -> Vec<u8> {
+    let mut rom = vec![0u8; 0x400];
+    rom[0..4].copy_from_slice(&0xEAFF_FFFEu32.to_le_bytes()); // ARM `b .`
+    rom[0xA0..0xA4].copy_from_slice(b"SPIN");
+    rom[0xB2] = 0x96; // fixed value GBATEK requires
+    let sum = rom[0xA0..0xBD]
+        .iter()
+        .fold(0u8, |acc, b| acc.wrapping_sub(*b));
+    rom[0xBD] = sum.wrapping_sub(0x19);
+    if let Some(id) = backup_id {
+        rom[0x200..0x200 + id.len()].copy_from_slice(id);
+    }
+    rom
 }
 
 #[cfg(test)]
@@ -238,20 +411,9 @@ mod tests {
     }
 
     #[test]
-    fn gba_files_get_a_clear_not_supported_error_until_phase_g8() {
-        for name in ["game.gba", "GAME.GBA"] {
-            let err = open_console(Path::new(name), vec![0; 16])
-                .err()
-                .expect("a .gba file must not load yet");
-            assert!(err.contains("not supported yet"), "{err}");
-            assert!(err.contains(name), "{err}");
-        }
-    }
-
-    #[test]
     fn game_boy_files_go_to_the_game_boy_core() {
         // Too short to be a ROM: the error comes from the Game Boy loader, not from dispatch.
-        let err = open_console(Path::new("x.gb"), vec![0; 16])
+        let err = open_console(Path::new("x.gb"), vec![0; 16], None)
             .err()
             .expect("a 16-byte file is not a ROM");
         assert!(err.starts_with("cannot load x.gb"), "{err}");
@@ -264,17 +426,105 @@ mod tests {
         rom[0x100] = 0x18; // JR -2: spin forever
         rom[0x101] = 0xFE;
         rom[0x134..0x137].copy_from_slice(b"HEY");
-        let mut c = open_console(Path::new("x.gb"), rom).expect("minimal ROM loads");
+        let mut c = open_console(Path::new("x.gb"), rom, None).expect("minimal ROM loads");
         assert_eq!(c.size(), (160, 144));
         assert_eq!(c.title(), "HEY");
-        assert!(c.produces_audio() && c.supports_recording());
+        assert!(c.produces_audio());
+        assert_eq!(c.script_buttons(Pad(Pad::A | Pad::L)), "A");
         assert!(c.dmg_palette_applies());
         assert!(c.save_data().is_none(), "no battery");
         c.set_pad(Pad(Pad::A | Pad::L));
         c.run_frame();
         assert_eq!(c.framebuffer().len(), 160 * 144);
-        let state = c.save_state();
+        let state = c.save_state().expect("Game Boy states work");
         assert!(c.load_state(&state).is_ok());
         assert!(c.load_state(b"junk").is_err());
+    }
+
+    #[test]
+    fn pad_bits_land_on_the_named_gba_keys() {
+        let pairs = [
+            (Pad::RIGHT, Keys::RIGHT),
+            (Pad::LEFT, Keys::LEFT),
+            (Pad::UP, Keys::UP),
+            (Pad::DOWN, Keys::DOWN),
+            (Pad::A, Keys::A),
+            (Pad::B, Keys::B),
+            (Pad::SELECT, Keys::SELECT),
+            (Pad::START, Keys::START),
+            (Pad::R, Keys::R),
+            (Pad::L, Keys::L),
+        ];
+        for (pad, key) in pairs {
+            assert_eq!(Pad(pad).to_gba(), Keys(key));
+        }
+        assert_eq!(Pad(0x03FF).to_gba(), Keys(Keys::MASK));
+        assert_eq!(Pad(0).to_gba(), Keys(0));
+    }
+
+    #[test]
+    fn gba_files_go_to_the_gba_core() {
+        for name in ["x.gba", "X.GBA"] {
+            let mut c = open_console(Path::new(name), spin_rom(None), None).expect("loads");
+            assert_eq!(c.size(), (240, 160));
+            assert_eq!(c.title(), "SPIN");
+            assert!(!c.produces_audio(), "timer-paced until the GBA has sound");
+            assert!(!c.dmg_palette_applies());
+            assert!(!c.has_battery() && c.save_data().is_none());
+            c.set_pad(Pad(Pad::A | Pad::L));
+            c.run_frame();
+            assert_eq!(c.framebuffer().len(), 240 * 160);
+            assert_eq!(c.script_buttons(Pad(Pad::A | Pad::L)), "A+L");
+            assert!(c.save_state().is_err() && c.load_state(b"x").is_err());
+        }
+        let err = open_console(Path::new("x.gba"), vec![0; 16], None)
+            .err()
+            .expect("a 16-byte file is not a GBA ROM");
+        assert!(err.starts_with("cannot load x.gba"), "{err}");
+    }
+
+    #[test]
+    fn gba_save_sizes_must_match_the_chip_exactly() {
+        let c = open_console(Path::new("f.gba"), spin_rom(Some(b"FLASH1M_V103")), None).unwrap();
+        assert!(c.has_battery());
+        assert!(c.check_save_size(128 * 1024).is_ok());
+        for bad in [0, 64 * 1024, 128 * 1024 + 16, 128 * 1024 - 1] {
+            assert!(c.check_save_size(bad).is_err(), "{bad}");
+        }
+        let c = open_console(Path::new("s.gba"), spin_rom(Some(b"SRAM_V113")), None).unwrap();
+        assert!(c.check_save_size(32 * 1024).is_ok());
+        assert!(
+            c.check_save_size(32 * 1024 + 48).is_err(),
+            "no RTC footer slack"
+        );
+    }
+
+    #[test]
+    fn a_gba_eeprom_has_a_battery_before_its_size_is_known() {
+        let mut c = open_console(Path::new("e.gba"), spin_rom(Some(b"EEPROM_V124")), None).unwrap();
+        assert!(c.has_battery(), "saving must not be switched off");
+        assert!(
+            c.save_data().is_none(),
+            "size unknown until the game uses it"
+        );
+        assert!(c.check_save_size(512).is_ok() && c.check_save_size(8192).is_ok());
+        let err = c.check_save_size(1024).unwrap_err();
+        assert!(err.contains("512 or 8192"), "{err}");
+        c.load_save_data(&[0x5A; 8192]).unwrap();
+        assert_eq!(
+            c.save_data().map(|d| d.len()),
+            Some(8192),
+            "the file fixed the size"
+        );
+        assert!(c.check_save_size(512).is_err());
+    }
+
+    #[test]
+    fn a_gba_bios_image_is_passed_to_the_core() {
+        // A wrong-size image makes the core fall back to its own BIOS with a warning, which
+        // proves the image reached it.
+        let mut c = open_console(Path::new("x.gba"), spin_rom(None), Some(&[0u8; 16])).unwrap();
+        let warnings = c.take_warnings();
+        assert!(warnings.iter().any(|w| w.contains("BIOS")), "{warnings:?}");
     }
 }

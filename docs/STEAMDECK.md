@@ -21,7 +21,7 @@ Nothing is built on the Deck, so SteamOS needs no changes (no unlocking the root
     gb-sdl            the binary (chmod +x gb-sdl)
     run.sh            wrapper script, see section 4 (chmod +x run.sh)
     config.ini        optional settings (section 10); found automatically beside the binary
-    games/            your own dumped ROMs (.gb / .gbc), sub-folders allowed
+    games/            your own dumped ROMs (.gb / .gbc / .gba), sub-folders allowed
     saves/            created on first save: <game>.sav and <game>.state1..9
     screenshots/      created on first F12
 ```
@@ -140,8 +140,9 @@ them.) The analogue triggers (L2/R2) are not used by the emulator.
   there is no on-screen text, so in Game Mode you will mostly notice them by the effect.
 
 ## 11. The game list (folder mode)  [implemented, unit-tested and smoke-run headless; not yet tried on the Deck]
-Started without a ROM (`./gb-sdl`, or the packaged `run.sh`), the program lists every `.gb` / `.gbc` file
-under `games/` (up to 3 folder levels down; hidden files skipped), sorted by name, and you pick one.
+Started without a ROM (`./gb-sdl`, or the packaged `run.sh`), the program lists every `.gb` / `.gbc` / `.gba`
+file under `games/` (up to 3 folder levels down; hidden files skipped), sorted by name, and you pick one.
+Each row ends with the kind of game (`GB`, `GBC`, `GBA`).
 `./gb-sdl <folder>` does the same for another folder that has a `games/` inside. The list is drawn
 in the game window with a built-in font, so there is nothing to install.
 
@@ -171,3 +172,21 @@ in the game window with a built-in font, so there is nothing to install.
 - An old `config.ini` that still contains `rewind`, `rewind_seconds`, `rewind_interval_frames`, `key.rewind`,
   `pad.rewind`, `fast_forward_speed`, `key.fast_forward` or `pad.fast_forward` still loads: those lines are
   ignored (a message is printed). Quick save / quick load (section 10) remain.
+
+## 13. Game Boy Advance games  [desktop smoke-tested headless (phase G8); not yet tried on the Deck]
+The same binary, `run.sh`, folder layout and shortcut play `.gba` files: put them in `games/` next to the
+Game Boy ones. Differences from the Game Boy:
+- **L1 / R1 are the GBA's L and R buttons** in a game (Q / W on a keyboard). In the game list they still
+  page up and down.
+- The picture is 240x160, so on the Deck's 1280x800 screen it is scaled 5x (1200x800) with thin bars left
+  and right; the window starts at `scale` times 240x160 on a desktop.
+- **No sound yet** (phase G9): the game is paced by a timer instead of the audio device.
+- **No save states yet** (phase G11): F5 / F8 say so. Battery saves work: `saves/<game>.gba.sav` holds the
+  raw chip (32 KiB SRAM, 64 / 128 KiB Flash, 512 B / 8 KiB EEPROM). A save of the wrong size is moved to
+  `.sav.bad` and never loaded or overwritten.
+- No BIOS file is needed (a built-in replacement is used). If you have your own BIOS dump you can point
+  `bios = path` in `config.ini` at it; a wrong path or size stops the program with a message.
+- Emulator warnings (for example a BIOS call that is not implemented) show in the window title and are
+  listed again at exit in `gb_log.txt`: send that file when a game misbehaves.
+- Owner GBA ROM 2 and its sister releases have a clock on the cartridge, which is not emulated yet (phase G10): the
+  game says "The internal battery has run dry" and time-based events do not happen. It is otherwise playable.

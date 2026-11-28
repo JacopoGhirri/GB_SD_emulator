@@ -25,8 +25,9 @@ const LIST_TOP: i32 = 16;
 const ROW_H: i32 = 9;
 /// Rows visible at once.
 pub const ROWS: usize = 12;
-/// Characters that fit in a row after the cursor column.
-const NAME_CHARS: usize = (W - 12 - 4) / ADVANCE;
+/// Characters that fit in a row after the cursor column, leaving room for the tag (`GBC`) and a
+/// space at the right.
+const NAME_CHARS: usize = (W - 12 - 4) / ADVANCE - 4;
 
 pub enum Choice {
     Play(PathBuf),
@@ -150,8 +151,9 @@ impl Menu {
                 &[
                     "NO GAMES FOUND",
                     "",
-                    "PUT .GB OR .GBC FILES",
-                    "IN THE GAMES FOLDER",
+                    "PUT .GB .GBC OR .GBA",
+                    "FILES IN THE GAMES",
+                    "FOLDER",
                 ]
             };
             for (i, line) in lines.iter().enumerate() {
@@ -169,6 +171,9 @@ impl Menu {
             }
             let colour = if i == self.selected { FG } else { DIM };
             font::draw_text(buf, W, 12, y, &fit(&game.name, NAME_CHARS), colour);
+            let tag = game.tag();
+            let tag_x = (W - 4 - font::text_width(&tag)) as i32;
+            font::draw_text(buf, W, tag_x, y, &tag, DIM);
         }
 
         let footer = match &self.message {

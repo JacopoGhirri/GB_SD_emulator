@@ -1,11 +1,11 @@
-gb-sdl for the Steam Deck (Game Boy / Game Boy Color emulator)
-================================================================
+gb-sdl for the Steam Deck (Game Boy / Game Boy Color / Game Boy Advance emulator)
+===================================================================================
 
 Contents
   gb-sdl       the emulator (Linux x86_64; needs SDL2, which SteamOS already has)
   run.sh       launcher for Game Mode (see below)
   config.ini   settings; every line is commented out and shows the default
-  games/       put your own dumped ROMs (.gb / .gbc) here; sub-folders are fine
+  games/       put your own dumped ROMs (.gb / .gbc / .gba) here; sub-folders are fine
   LICENSE      MIT licence
 
 No game ROMs are included.
@@ -29,7 +29,8 @@ The game list
 
 Controls in a game (defaults; change them in config.ini)
   Gamepad: D-pad / left stick = D-pad, Deck A = Game Boy A, Deck B = Game Boy B,
-           Menu = Start, View = Select.
+           Menu = Start, View = Select, L1 / R1 = L / R (Game Boy Advance games).
+  Keyboard L / R: Q / W.
   Keyboard: arrows, X = A, Z = B, Enter = Start, Backspace / Right Shift = Select,
             S = slow motion (hold),
             P = pause, F10 = reset, F5 = quick save, F8 = quick load, F6 = next save slot (1-9),
@@ -42,5 +43,8 @@ Files it writes (created only when first needed)
   saves/         <game>.sav battery saves, <game>.state1..9 quick-save slots
   screenshots/   <game>-shot-NNN.png
   last_error.txt only after a failed start or crash; delete it freely
+
+Game Boy Advance games have no sound and no save states yet (battery saves work).
+No BIOS file is needed; config.ini can point `bios =` at your own dump if you have one.
 
 Back up the saves/ folder to keep your progress.

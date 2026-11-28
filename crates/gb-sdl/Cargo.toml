@@ -1,6 +1,6 @@
 [package]
 name = "gb-sdl"
-description = "Desktop / Steam Deck frontend (SDL2 video, keyboard and gamepad input, battery saves)."
+description = "Desktop / Steam Deck frontend for Game Boy, Game Boy Color and Game Boy Advance games (SDL2 video, keyboard and gamepad input, battery saves). The crate and binary keep the name gb-sdl because the Steam Deck run.sh launches ./gb-sdl."
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -8,6 +8,7 @@ publish.workspace = true
 
 [dependencies]
 gb-core = { path = "../gb-core" }
+gba-core = { path = "../gba-core" }
 # sdl2: window, texture, keyboard and GameController input (CLAUDE.md section 2 names it for this crate).
 # System libsdl2 is linked (no `bundled`).
 sdl2 = "0.37"

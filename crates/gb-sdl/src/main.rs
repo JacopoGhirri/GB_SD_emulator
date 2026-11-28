@@ -1,8 +1,10 @@
-//! Desktop / Steam Deck frontend.
+//! Desktop / Steam Deck frontend for Game Boy, Game Boy Color and Game Boy Advance games. The crate
+//! and binary keep the name `gb-sdl` although they also run GBA games: the Steam Deck `run.sh`
+//! launches `./gb-sdl`, and renaming it would break that setup for no gain.
 //!
 //! * `gb-sdl` (or `gb-sdl <folder>`): a game list. The folder holds the program, `games/` with
 //!   your ROMs, and `saves/` / `screenshots/` which are created when first needed.
-//! * `gb-sdl <rom.gb>`: play that one game, files beside the ROM.
+//! * `gb-sdl <rom>` (`.gb`, `.gbc`, `.gba`): play that one game, files beside the ROM.
 //!
 //! One thread: poll SDL events once per frame, set the buttons, `run_frame()`, draw, flush the
 //! save if due, then wait for the frame deadline (see `pacing`).
@@ -35,10 +37,10 @@ use menu::{Choice, Menu};
 use sdl2::video::FullscreenType;
 
 const USAGE: &str =
-    "usage: gb-sdl [<rom.gb> | <folder>] [--config FILE] [--scale N] [--fullscreen] [--swap-ab] [--frames N] [--record FILE] [--no-audio]\n\
+    "usage: gb-sdl [<rom> | <folder>] [--config FILE] [--scale N] [--fullscreen] [--swap-ab] [--frames N] [--record FILE] [--no-audio]\n\
   (no argument)  game list for the folder the program is in: ROMs go in games/, saves in saves/\n\
   <folder>       the same for another folder\n\
-  <rom.gb>       play one game; its .sav / state / screenshot files go beside the ROM\n\
+  <rom>          play one game (.gb, .gbc or .gba); its .sav / state / screenshot files go beside it\n\
   --config FILE  settings file (default: config.ini beside the program, then\n\
                  ~/.config/gb-sdl/config.ini; see docs/STEAMDECK.md). Flags below override it.\n\
   --scale N      initial window scale (default 4)\n\
@@ -46,7 +48,7 @@ const USAGE: &str =
   --swap-ab      swap the gamepad face buttons (default: east = B, south = A)\n\
   --frames N     run N frames (paced) then quit, for smoke testing\n\
   --no-audio     no sound; pace the game with a timer instead of the audio clock\n\
-  --record FILE  write your button presses, by frame, to FILE (replay with gb-cli --input).\n\
+  --record FILE  write your button presses, by frame, to FILE (replay with gb-cli / gba-cli --input).\n\
                  Needs a ROM path. Starts from a fresh boot and neither reads nor writes the .sav file.";
 
 struct Args {
@@ -161,6 +163,7 @@ fn run(args: Args) -> Result<(), String> {
     let (mut cfg, cfg_path) =
         Config::load(args.config.as_deref()).map_err(|errs| errs.join("\n"))?;
     apply_cli(&mut cfg, &args);
+    let gba_bios = cfg.read_bios()?;
     match &cfg_path {
         Some(p) => eprintln!("config: {}", p.display()),
         None => eprintln!("config: none found, using defaults"),
@@ -209,6 +212,7 @@ fn run(args: Args) -> Result<(), String> {
     let opts = PlayOpts {
         frames: args.frames,
         record: args.record.clone(),
+        gba_bios,
     };
 
     // One game, files beside the ROM.

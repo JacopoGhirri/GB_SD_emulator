@@ -25,6 +25,8 @@ pub struct PlayOpts {
     pub frames: Option<u64>,
     /// Write the button presses to this file (needs a fresh boot; see `save::SaveFile::disabled`).
     pub record: Option<PathBuf>,
+    /// The user's GBA BIOS image (config key `bios`); `None` = the built-in high-level BIOS.
+    pub gba_bios: Option<Vec<u8>>,
 }
 
 /// Holding Start+Select this long (in frames, 1.5 s) leaves the game for the list when there is
@@ -40,6 +42,8 @@ struct Session {
     recording: Option<RecordingFile>,
     frame_count: u64,
     muted_channels: u8,
+    /// Every core warning of this session, printed again at exit.
+    warnings: Vec<String>,
 }
 
 pub fn play(
@@ -50,11 +54,8 @@ pub fn play(
 ) -> Result<Exit, String> {
     let rom_bytes =
         std::fs::read(rom).map_err(|e| format!("cannot read ROM {}: {e}", rom.display()))?;
-    let mut console = open_console(rom, rom_bytes.clone())?;
+    let mut console = open_console(rom, rom_bytes.clone(), opts.gba_bios.as_deref())?;
     eprintln!("loaded {}", console.title());
-    if opts.record.is_some() && !console.supports_recording() {
-        return Err("--record is not available for this console yet".into());
-    }
     fe.set_picture_size(console.size())?;
     let save_path = layout.adopt_legacy_save(rom);
     // Recording needs a fresh boot (see SaveFile::disabled), so it skips saves altogether.
@@ -81,7 +82,9 @@ pub fn play(
         recording,
         frame_count: 0,
         muted_channels: 0,
+        warnings: Vec::new(),
     };
+    s.note_warnings(fe);
 
     let result = game_loop(fe, &mut s, layout, opts);
 
@@ -94,7 +97,29 @@ pub fn play(
     }
     // Quit events also cover SIGINT/SIGTERM: SDL turns them into SDL_QUIT by default.
     s.save.flush(s.console.as_mut(), true);
+    s.note_warnings(fe);
+    if !s.warnings.is_empty() {
+        eprintln!("emulator warnings this session ({}):", s.warnings.len());
+        for w in &s.warnings {
+            eprintln!("  {w}");
+        }
+    }
     result
+}
+
+impl Session {
+    /// Core warnings (unimplemented BIOS call, unknown save type, ...) are the first thing to
+    /// look at when a game misbehaves: print each one, show the newest on screen for 3 s.
+    fn note_warnings(&mut self, fe: &mut Frontend) {
+        let new = self.console.take_warnings();
+        for w in &new {
+            eprintln!("warning: {w}");
+        }
+        if let Some(last) = new.last() {
+            fe.notice.show(&mut fe.canvas, last);
+        }
+        self.warnings.extend(new);
+    }
 }
 
 fn game_loop(
@@ -202,7 +227,7 @@ fn game_loop(
                     // Keep the battery save (real hardware keeps SRAM across a reset): flush it,
                     // rebuild the console from the ROM and read the save back.
                     s.save.flush(s.console.as_mut(), true);
-                    match open_console(&s.rom, s.rom_bytes.clone()) {
+                    match open_console(&s.rom, s.rom_bytes.clone(), opts.gba_bios.as_deref()) {
                         Ok(console) => {
                             s.console = console;
                             if let Some(a) = &fe.audio {
@@ -291,10 +316,11 @@ fn game_loop(
         if !paused {
             s.console.set_pad(input.buttons());
             if let Some(rec) = s.recording.as_mut() {
-                rec.frame(s.frame_count, input.buttons().gb_mask());
+                rec.frame(s.frame_count, s.console.script_buttons(input.buttons()));
             }
             s.console.run_frame();
             s.frame_count += 1;
+            s.note_warnings(fe);
         }
 
         // The scheme only recolours DMG output; CGB games already carry their own colours.
@@ -335,7 +361,8 @@ fn game_loop(
 /// loses at most the last change.
 pub struct RecordingFile {
     out: std::io::BufWriter<std::fs::File>,
-    recorder: gb_core::input_script::Recorder,
+    /// The buttons field of the last line written (`-` = nothing held, the state at boot).
+    last: String,
     path: PathBuf,
 }
 
@@ -350,7 +377,7 @@ impl RecordingFile {
             .map_err(|e| format!("cannot write {}: {e}", path.display()))?;
         Ok(RecordingFile {
             out,
-            recorder: Default::default(),
+            last: "-".to_string(),
             path: path.to_path_buf(),
         })
     }
@@ -362,10 +389,12 @@ impl RecordingFile {
         }
     }
 
-    /// Call before each frame runs with the buttons held for it.
-    pub fn frame(&mut self, frame: u64, mask: u8) {
-        if let Some(line) = self.recorder.frame(frame, mask) {
-            self.write_line(&line);
+    /// Call before each frame runs with the buttons held for it, formatted by the console
+    /// (`Console::script_buttons`). Only changes are written, as the cores' `Recorder` does.
+    pub fn frame(&mut self, frame: u64, buttons: String) {
+        if buttons != self.last {
+            self.write_line(&format!("{frame} {buttons}"));
+            self.last = buttons;
         }
     }
 
@@ -386,10 +415,11 @@ mod tests {
     fn recording_file_writes_changes_and_end() {
         let path = std::env::temp_dir().join("gb-sdl-record-test.txt");
         let mut rec = RecordingFile::create(&path, "TEST").unwrap();
-        rec.frame(0, 0);
-        rec.frame(5, gb_core::Buttons::A);
-        rec.frame(6, gb_core::Buttons::A);
-        rec.frame(9, 0);
+        let gb = |mask: u8| gb_core::input_script::format_buttons(mask);
+        rec.frame(0, gb(0));
+        rec.frame(5, gb(gb_core::Buttons::A));
+        rec.frame(6, gb(gb_core::Buttons::A));
+        rec.frame(9, gb(0));
         rec.finish(20);
         let text = std::fs::read_to_string(&path).unwrap();
         let _ = std::fs::remove_file(&path);
