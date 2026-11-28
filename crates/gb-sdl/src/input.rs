@@ -6,13 +6,17 @@ use crate::console::Pad;
 use sdl2::controller::{Axis, Button};
 use sdl2::keyboard::Keycode;
 
-/// Keys 1-4 mute/unmute sound channels 1-4 (debugging aid). Returns the channel index 0..=3.
+/// Keys 1-6 mute/unmute sound channel 1-6 (debugging aid): 1-4 are the four PSG channels of
+/// both consoles, 5-6 the GBA's Direct Sound FIFOs A and B. Returns the channel index 0..=5;
+/// the caller ignores indexes the console does not have (`Console::sound_channel_names`).
 pub fn mute_channel(key: Keycode) -> Option<u8> {
     match key {
         Keycode::Num1 => Some(0),
         Keycode::Num2 => Some(1),
         Keycode::Num3 => Some(2),
         Keycode::Num4 => Some(3),
+        Keycode::Num5 => Some(4),
+        Keycode::Num6 => Some(5),
         _ => None,
     }
 }
@@ -237,5 +241,13 @@ mod tests {
         assert_eq!(s.pad_button(Button::X, true), Some((Action::SlowMo, true)));
         assert_eq!(s.clear_pad(), vec![(Action::SlowMo, false)]);
         assert!(s.clear_pad().is_empty());
+    }
+
+    #[test]
+    fn number_keys_select_sound_channels() {
+        assert_eq!(mute_channel(Keycode::Num1), Some(0));
+        assert_eq!(mute_channel(Keycode::Num4), Some(3));
+        assert_eq!(mute_channel(Keycode::Num6), Some(5));
+        assert_eq!(mute_channel(Keycode::Num7), None);
     }
 }

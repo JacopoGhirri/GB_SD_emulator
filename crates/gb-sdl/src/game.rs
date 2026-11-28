@@ -163,7 +163,9 @@ fn game_loop(
                     repeat: false,
                     ..
                 } => {
-                    if let Some(ch) = input::mute_channel(k) {
+                    let names = s.console.sound_channel_names();
+                    let mute = input::mute_channel(k).filter(|&ch| usize::from(ch) < names.len());
+                    if let Some(ch) = mute {
                         s.muted_channels ^= 1 << ch;
                         s.console.set_muted_channels(s.muted_channels);
                         let state = if s.muted_channels & (1 << ch) != 0 {
@@ -171,7 +173,7 @@ fn game_loop(
                         } else {
                             "on"
                         };
-                        eprintln!("channel {} {state}", ch + 1);
+                        eprintln!("{} {state}", names[usize::from(ch)]);
                     } else if let Some(up) = input::volume_key(k) {
                         if let Some(a) = fe.audio.as_mut() {
                             a.volume = audio::step_volume(a.volume, up);

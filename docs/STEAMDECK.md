@@ -99,7 +99,7 @@ messages of a working session, run `./gb-sdl` from Konsole in Desktop Mode.
 
 ## 9. Sound (phase 6; owner-confirmed fine on the Deck 2026-11-16 with owner GBC ROM 1, 16 underruns in ~9.6 min, not audible)
 - `gb-sdl` opens the default SDL audio device (48 kHz stereo) and paces the game by the audio clock. If the Deck has no usable audio device it prints a warning and falls back to timer pacing.
-- Keys (Desktop Mode): `1`-`4` mute channels 1-4, `+`/`-` volume. `--no-audio` turns sound off. On exit it prints one line of queue statistics (underruns should be 0).
+- Keys (Desktop Mode): `1`-`4` mute channels 1-4 (GBA games also `5`/`6`: sample channels FIFO A/B), `+`/`-` volume. `--no-audio` turns sound off. On exit it prints one line of queue statistics (underruns should be 0).
 - Crackle or lag in Game Mode: none reported. If it appears, run `./gb-sdl 2>&1 | tee session.txt` from Konsole in Desktop Mode
   and send the "audio:" line printed at exit (section 7: a normal Game Mode session keeps no log).
 

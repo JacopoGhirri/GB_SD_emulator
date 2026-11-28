@@ -77,6 +77,10 @@ pub trait Console {
     fn set_sample_rate(&mut self, hz: u32);
     /// Mute mask for the sound channels (a debugging aid; no-op where not supported).
     fn set_muted_channels(&mut self, _mask: u8) {}
+    /// Names of the mutable sound channels, in mute-mask bit order.
+    fn sound_channel_names(&self) -> &'static [&'static str] {
+        &["channel 1", "channel 2", "channel 3", "channel 4"]
+    }
     fn drain_audio(&mut self, out: &mut Vec<f32>);
     /// Battery backup bytes; `None` if the cartridge has no battery.
     fn save_data(&self) -> Option<Vec<u8>>;
@@ -238,7 +242,7 @@ impl Console for GbConsole {
     }
 }
 
-/// Game Boy Advance. Silent until phase G9 (the frontend paces it with its timer).
+/// Game Boy Advance: the four PSG channels plus the two Direct Sound FIFOs.
 pub struct GbaConsole {
     gba: Gba,
 }
@@ -268,10 +272,24 @@ impl Console for GbaConsole {
         self.gba.set_keys(pad.to_gba());
     }
     fn produces_audio(&self) -> bool {
-        // STAND-IN(phase 9): the GBA core makes no sound yet, so the timer paces it.
-        false
+        true
     }
-    fn set_sample_rate(&mut self, _hz: u32) {}
+    fn set_sample_rate(&mut self, hz: u32) {
+        self.gba.set_sample_rate(hz);
+    }
+    fn set_muted_channels(&mut self, mask: u8) {
+        self.gba.set_muted_channels(mask);
+    }
+    fn sound_channel_names(&self) -> &'static [&'static str] {
+        &[
+            "channel 1",
+            "channel 2",
+            "channel 3",
+            "channel 4",
+            "FIFO A",
+            "FIFO B",
+        ]
+    }
     fn drain_audio(&mut self, out: &mut Vec<f32>) {
         self.gba.drain_audio(out);
     }
@@ -468,7 +486,8 @@ mod tests {
             let mut c = open_console(Path::new(name), spin_rom(None), None).expect("loads");
             assert_eq!(c.size(), (240, 160));
             assert_eq!(c.title(), "SPIN");
-            assert!(!c.produces_audio(), "timer-paced until the GBA has sound");
+            assert!(c.produces_audio(), "audio-paced since phase G9");
+            assert_eq!(c.sound_channel_names()[4..], ["FIFO A", "FIFO B"]);
             assert!(!c.dmg_palette_applies());
             assert!(!c.has_battery() && c.save_data().is_none());
             c.set_pad(Pad(Pad::A | Pad::L));
