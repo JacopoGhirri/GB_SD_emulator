@@ -1,6 +1,6 @@
 # PROGRESS — Game Boy Advance support
 
-**Current phase:** G9 Audio, automated gate met, owner listening pending (G8 done, tag `gba-phase-8-done`).
+**Current phase:** G10 Cartridge RTC (G9 done, tag `gba-phase-9-done`).
 **Last updated:** 2026-11-28.
 
 This file is the *current status page*: keep it under about 150 lines. Real command output and long evidence go in
@@ -37,7 +37,7 @@ Game Boy project's full log (678 lines) is archived at `docs/archive/gb_markdown
 - [x] G6 PPU I (evidence: `docs/log/gba-06.md`; screenshots owner-approved 2026-11-27): LCD timing, BG modes 0-5, debug dumps; jsmolka bios + ppu pass
 - [x] G7 PPU II (evidence: `docs/log/gba-07.md`; screenshot review delegated by the owner to the agent 2026-11-28): sprites, windows, blending, mosaic
 - [x] G8 First playable (evidence: `docs/log/gba-08.md`; owner-reported on the Deck 2026-11-28, session log waived, replay screenshots delegated): GBA in `gb-sdl`, owner GBA ROMs 1 + 2
-- [ ] G9 Audio (evidence: `docs/log/gba-09.md`; automated gate met 2026-11-28; owner listening on desktop + Deck pending): PSG, FIFOs, sound DMA, `--wav`, audio-paced frontend
+- [x] G9 Audio (evidence: `docs/log/gba-09.md`; owner-reported fine 2026-11-28, Deck test waived by the owner): PSG, FIFOs, sound DMA, `--wav`, audio-paced frontend
 - [ ] G10 Cartridge RTC (**needed**: owner GBA ROM 2 has one)
 - [ ] G11 Save states
 - [ ] G12 Accuracy triage and performance
@@ -139,6 +139,8 @@ Change one only with a dated note here saying why.
     jsmolka `t052` actually runs in bitmap mode 4 (its `bic` leaves bit 2), noted in the log.
 
 ## Owner inputs
+- [x] G9 owner gate (2026-11-28): "the audio seem fine". Deck test waived after a clean first desktop run; the agent
+      runs desktop checks itself (real audio through WSLg PulseAudio).
 - [x] GBA games (2026-11-28): the ROMs in `roms/`. `owner_gba_1.gba` = OWNER GBA 1, ABDE, Flash 128 K, no RTC;
       `owner_gba_2.gba` = OWNER GBA 2, ABCE, Flash 128 K, cartridge RTC (G10). No game-code table exists.
 - [x] G8 owner gate (2026-11-28): Deck play test passed (owner-reported, GBC games unchanged); Deck session log
@@ -166,7 +168,4 @@ Change one only with a dated note here saying why.
 - G10: owner GBA ROM 2's RTC (sidecar `.rtc` offset file, as planned).
 
 ## Next (resume here)
-1. G9 owner gate: the owner listens to the two 40 s WAVs (owner GBA ROM 1, owner GBA ROM 2 intros; paths in the hand-over message,
-   delete when asked) and plays a GBA game with sound on the desktop and on the Deck, sending the `audio:` line printed
-   at exit. Record the answers in `docs/log/gba-09.md` as owner-reported, tick the gate, tag `gba-phase-9-done`.
-2. Then G10 (owner GBA ROM 2's cartridge RTC): `docs/phases/gba-10-rtc.md`.
+1. G10 (owner GBA ROM 2's cartridge RTC): read `docs/phases/gba-10-rtc.md` and start.

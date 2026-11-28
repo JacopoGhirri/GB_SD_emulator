@@ -113,6 +113,16 @@ The GBA game is audio-paced (the `audio:` line exists only on the audio path). T
 Owner GBA ROM 1 headless (release, WSL): 2400 frames with `--wav` in 10.76 s = 223 frames/s, 3.7x real time (G8 without
 sound: 276 frames/s). Above the G12 gate (3x); G12 will measure without the WAV writer.
 
-## Owner gate (pending)
-- [ ] Listen to the two WAVs (paths given in the hand-over message): pitch and tempo right, no harshness, no crackle.
-- [ ] Play owner GBA ROM 1 or owner GBA ROM 2 on the desktop and on the Deck; send the `audio:` line printed at exit.
+## Real desktop run (agent, 2026-11-28, at the owner's request)
+Release `gb-sdl` on owner GBA ROM 1 through WSLg's PulseAudio server (`SDL_AUDIODRIVER=pulseaudio`, real output to the
+Windows speakers, not the dummy driver), 90 s, ended with SIGTERM:
+```
+loaded OWNER GBA 1
+audio: 5312 frames paced, queue fill min/avg/max 563/2139/2400 stereo frames (target 2400), 2 underruns, 0 overflows
+```
+59.7 frames/s of wall time; 2 underruns in 90 s (the Game Boy's 16 per 9.6 min were inaudible). Exit status 0.
+
+## Owner gate (2026-11-28)
+- **Owner-reported:** "The audio seem fine".
+- **Deck test waived by the owner:** "If it is fine on desktop on the first run no need to test it on deck." The
+  desktop run above was fine on the first run.

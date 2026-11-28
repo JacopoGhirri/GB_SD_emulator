@@ -59,13 +59,13 @@ REFERENCES.md), and `crates/gb-core/src/apu/` plus `docs/archive/gb_markdowns/PR
 ## Gate (definition of done)
 - [x] PSG/FIFO/mixer unit tests and hand-assembled FIFO ROM tests pass; audio determinism test passes.
       (2026-11-28, evidence: `docs/log/gba-09.md`, "Test evidence".)
-- [ ] WAV checks pass; **owner listens** on desktop and on the Deck (**owner-reported**): music pitch and tempo
+- [x] WAV checks pass; **owner listens** on desktop and on the Deck (**owner-reported**): music pitch and tempo
       right, no harshness, no persistent crackle; the `audio:` lines are in the log.
-      (WAV checks pass and the agent's Xvfb desktop `audio:` line is logged, 2026-11-28; owner listening pending.)
+      (2026-11-28: owner-reported "the audio seem fine"; real desktop `audio:` line logged; Deck test waived by the
+      owner after a clean first desktop run. Evidence: `docs/log/gba-09.md`, "Owner gate".)
 - [x] Earlier gates, Game Boy totals unchanged; `STAND-IN(phase 9)` grep empty; fmt, clippy, scoreboard green.
       (2026-11-28, scoreboard in `docs/ACCURACY.md`.)
-- [ ] Docs, log, checklist, `PROGRESS.md`, tag `gba-phase-9-done`. (Docs, log, checklist, PROGRESS done; tag after
-      the owner gate.)
+- [x] Docs, log, checklist, `PROGRESS.md`, tag `gba-phase-9-done`. (2026-11-28.)
 
 ## Out of scope
 Analogue-accurate filtering, PWM resolution emulation, sound-driver SWIs beyond what games call.
