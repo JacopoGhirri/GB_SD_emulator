@@ -2,11 +2,18 @@
 //! (GBATEK "LCD I/O BG Control", "LCD VRAM Character Data", "LCD VRAM BG Screen Data Format",
 //! "LCD VRAM Bitmap BG Modes", "LCD Color Palettes").
 //!
-//! Each enabled background produces one line of 15-bit colours or [`TRANSPARENT`]; the line is
-//! then composed front to back by BG priority (0 = front), a lower BG number winning ties, with
-//! the backdrop (BG palette colour 0) behind everything. Sprites, windows, blending and mosaic
-//! join this composition in phase G7: the per-pixel layer list is where they slot in.
+//! Each enabled background produces one line of 15-bit colours or [`TRANSPARENT`], the objects
+//! one OBJ line ([`super::obj`]), the windows one mask ([`super::window`]); then every pixel is
+//! decided by [`super::compose::compose_pixel`], which owns the priority and effect rules.
+//!
+//! Mosaic (GBATEK "LCD I/O Mosaic Function") is applied to the *sampled position*, not to the
+//! composed output: each block shows the source pixel at its upper-left corner, blocks aligned
+//! to the screen origin. Text layers sample `x - x % H` on line `y - y % V`; affine and bitmap
+//! layers hold each sample for H pixels and use the reference point latched on the first line
+//! of the vertical block (see `Ppu::render_line`).
 
+use super::compose::{compose_pixel, BlendRegs, PixelInputs};
+use super::obj::ObjContext;
 use super::Ppu;
 use crate::io;
 use crate::SCREEN_WIDTH;
@@ -20,12 +27,15 @@ const WHITE: u16 = 0x7FFF;
 // DISPCNT (GBATEK "LCD I/O Display Control").
 const DISPCNT_MODE: u16 = 0x7;
 const DISPCNT_FRAME_SELECT: u16 = 1 << 4;
+const DISPCNT_OBJ_1D: u16 = 1 << 6;
 const DISPCNT_FORCED_BLANK: u16 = 1 << 7;
 const DISPCNT_BG0_SHIFT: u16 = 8;
+const DISPCNT_OBJ: u16 = 1 << 12;
 
 // BGxCNT (GBATEK "LCD I/O BG Control").
 const BGCNT_PRIORITY: u16 = 0x3;
 const BGCNT_CHAR_BASE_SHIFT: u16 = 2;
+const BGCNT_MOSAIC: u16 = 1 << 6;
 const BGCNT_8BPP: u16 = 1 << 7;
 const BGCNT_SCREEN_BASE_SHIFT: u16 = 8;
 const BGCNT_SCREEN_BASE_MASK: u16 = 0x1F;
@@ -60,6 +70,10 @@ const MODE5_HEIGHT: i32 = 128;
 const REG_BG0CNT: u32 = io::BG0CNT.addr;
 const REG_BG0HOFS: u32 = io::BG0HOFS.addr;
 const REG_BG2PA: u32 = io::BG2PA.addr;
+const REG_MOSAIC: u32 = io::MOSAIC.addr;
+const REG_BLDCNT: u32 = io::BLDCNT.addr;
+const REG_BLDALPHA: u32 = io::BLDALPHA.addr;
+const REG_BLDY: u32 = io::BLDY.addr;
 /// BG3's affine block follows BG2's at this distance.
 const AFFINE_BLOCK_STRIDE: u32 = io::BG3PA.addr - io::BG2PA.addr;
 /// PA, PB, PC, PD are consecutive halfwords.
@@ -152,6 +166,14 @@ impl Ppu {
 
     /// Draw visible line `y` into the back buffer.
     pub(super) fn render_line(&mut self, y: usize) {
+        // Vertical BG mosaic on affine layers: the first line of each block latches the internal
+        // reference point and the block's other lines reuse it (blocks counted from line 0).
+        let (_, mosaic_v) = self.bg_mosaic();
+        if y.is_multiple_of(mosaic_v) {
+            for bg in 0..2 {
+                self.mosaic_reference[bg] = (self.affine_x[bg], self.affine_y[bg]);
+            }
+        }
         let mut out = [TRANSPARENT; SCREEN_WIDTH];
         self.compose_line(y, &mut out);
         let row = &mut self.back[y * SCREEN_WIDTH..(y + 1) * SCREEN_WIDTH];
@@ -162,45 +184,89 @@ impl Ppu {
 
     /// The final 15-bit colours of line `y`, from the registers and the internal affine state.
     fn compose_line(&self, y: usize, out: &mut [u16; SCREEN_WIDTH]) {
-        if self.dispcnt() & DISPCNT_FORCED_BLANK != 0 {
+        let dispcnt = self.dispcnt();
+        if dispcnt & DISPCNT_FORCED_BLANK != 0 {
             out.fill(WHITE);
             return;
         }
         let mode = self.mode();
-        let mut layers: Vec<(u16, usize, [u16; SCREEN_WIDTH])> = Vec::with_capacity(4);
-        for bg in 0..4 {
-            let Some(kind) = bg_kind(mode, bg) else {
+        let mut bg = [[TRANSPARENT; SCREEN_WIDTH]; 4];
+        let mut bg_priority = [0u8; 4];
+        for (n, line) in bg.iter_mut().enumerate() {
+            let Some(kind) = bg_kind(mode, n) else {
                 continue;
             };
-            if !self.bg_enabled(bg) {
-                continue;
+            bg_priority[n] = (self.bgcnt(n) & BGCNT_PRIORITY) as u8;
+            if self.bg_enabled(n) {
+                self.bg_line(n, kind, y, self.line_reference(n), line);
             }
-            let mut line = [TRANSPARENT; SCREEN_WIDTH];
-            self.bg_line(bg, kind, y, self.internal_reference(bg), &mut line);
-            layers.push((self.bgcnt(bg) & BGCNT_PRIORITY, bg, line));
         }
-        // Front to back: priority 0 first, then the lower BG number.
-        layers.sort_by_key(|&(prio, bg, _)| (prio, bg));
+        // OBJ-window objects shape the window even where the window hides the OBJ layer, so
+        // the OBJ line is built whenever objects are on.
+        let obj = if dispcnt & DISPCNT_OBJ != 0 {
+            self.obj_line(y as i32, &self.obj_context())
+        } else {
+            Default::default()
+        };
+        let window = self.window_line(y, &obj.window);
+        let regs = BlendRegs {
+            bldcnt: self.reg(REG_BLDCNT),
+            bldalpha: self.reg(REG_BLDALPHA),
+            bldy: self.reg(REG_BLDY),
+        };
         let backdrop = self.bg_color(0);
         for (x, px) in out.iter_mut().enumerate() {
-            *px = layers
-                .iter()
-                .map(|l| l.2[x])
-                .find(|&c| c != TRANSPARENT)
-                .unwrap_or(backdrop);
+            let inputs = PixelInputs {
+                bg: [bg[0][x], bg[1][x], bg[2][x], bg[3][x]],
+                bg_priority,
+                obj: obj.color[x],
+                obj_priority: obj.priority[x],
+                obj_semi: obj.semi[x],
+                backdrop,
+                window: window[x],
+            };
+            *px = compose_pixel(&inputs, &regs);
         }
     }
 
-    /// The internal reference point of an affine layer (unused for text layers).
-    fn internal_reference(&self, bg: usize) -> (i32, i32) {
+    /// DISPCNT and MOSAIC settings the OBJ renderer needs.
+    pub(super) fn obj_context(&self) -> ObjContext {
+        let mosaic = self.reg(REG_MOSAIC);
+        ObjContext {
+            one_d: self.dispcnt() & DISPCNT_OBJ_1D != 0,
+            bitmap_mode: self.mode() >= 3,
+            mosaic_h: i32::from(mosaic >> 8 & 0xF) + 1,
+            mosaic_v: i32::from(mosaic >> 12 & 0xF) + 1,
+        }
+    }
+
+    /// BG mosaic block size (H, V), 1 = none (MOSAIC holds size - 1); a layer uses it only with
+    /// its BGxCNT bit 6 set.
+    pub(super) fn bg_mosaic(&self) -> (usize, usize) {
+        let mosaic = self.reg(REG_MOSAIC);
+        (
+            usize::from(mosaic & 0xF) + 1,
+            usize::from(mosaic >> 4 & 0xF) + 1,
+        )
+    }
+
+    fn bg_mosaic_on(&self, bg: usize) -> bool {
+        self.bgcnt(bg) & BGCNT_MOSAIC != 0
+    }
+
+    /// The reference point an affine layer draws this line from (unused for text layers): the
+    /// internal one, or with mosaic on the one latched at the top of the vertical mosaic block.
+    fn line_reference(&self, bg: usize) -> (i32, i32) {
         match bg {
+            2 | 3 if self.bg_mosaic_on(bg) => self.mosaic_reference[bg - 2],
             2 | 3 => (self.affine_x[bg - 2], self.affine_y[bg - 2]),
             _ => (0, 0),
         }
     }
 
-    /// One line of background `bg`. `y` is the screen line (text layers scroll from it); affine
-    /// and bitmap layers start at `reference` (20.8 fixed point) and step by (PA, PC) per pixel.
+    /// One line of background `bg`, with its mosaic. `y` is the screen line (text layers scroll
+    /// from it); affine and bitmap layers start at `reference` (20.8 fixed point) and step by
+    /// (PA, PC) per pixel.
     pub(super) fn bg_line(
         &self,
         bg: usize,
@@ -209,24 +275,34 @@ impl Ppu {
         reference: (i32, i32),
         out: &mut [u16; SCREEN_WIDTH],
     ) {
+        let (mosaic_h, mosaic_v) = if self.bg_mosaic_on(bg) {
+            self.bg_mosaic()
+        } else {
+            (1, 1)
+        };
         match kind {
             BgKind::Text => {
                 let hofs = usize::from(self.reg(REG_BG0HOFS + 4 * bg as u32));
                 let vofs = usize::from(self.reg(REG_BG0HOFS + 4 * bg as u32 + 2));
+                let y = y - y % mosaic_v;
                 for (x, px) in out.iter_mut().enumerate() {
-                    *px = self.text_pixel(bg, x + hofs, y + vofs);
+                    *px = self.text_pixel(bg, x - x % mosaic_h + hofs, y + vofs);
                 }
             }
             BgKind::Affine | BgKind::Bitmap(_) => {
                 let (pa, pc) = self.affine_pixel_step(bg - 2);
                 let (mut tx, mut ty) = reference;
-                for px in out.iter_mut() {
-                    // Integer part of the 20.8 coordinates (arithmetic shift: floor).
-                    let (ix, iy) = (tx >> 8, ty >> 8);
-                    *px = match kind {
-                        BgKind::Bitmap(mode) => self.bitmap_pixel(mode, ix, iy),
-                        _ => self.affine_pixel(bg, ix, iy),
-                    };
+                let mut held = TRANSPARENT;
+                for (x, px) in out.iter_mut().enumerate() {
+                    if x % mosaic_h == 0 {
+                        // Integer part of the 20.8 coordinates (arithmetic shift: floor).
+                        let (ix, iy) = (tx >> 8, ty >> 8);
+                        held = match kind {
+                            BgKind::Bitmap(mode) => self.bitmap_pixel(mode, ix, iy),
+                            _ => self.affine_pixel(bg, ix, iy),
+                        };
+                    }
+                    *px = held;
                     tx = tx.wrapping_add(pa);
                     ty = ty.wrapping_add(pc);
                 }

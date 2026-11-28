@@ -225,6 +225,7 @@ fn state_round_trip_mid_frame() {
     }
     assert_eq!(back.next_event(), r.ppu.next_event());
     assert_eq!(back.affine_x, r.ppu.affine_x);
+    assert_eq!(back.mosaic_reference, r.ppu.mosaic_reference);
     assert_eq!(back.framebuffer(), r.ppu.framebuffer());
     assert_eq!(back.back, r.ppu.back);
     assert_eq!(back.vram, r.ppu.vram);

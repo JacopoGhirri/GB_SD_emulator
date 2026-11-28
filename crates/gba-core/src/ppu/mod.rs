@@ -1,5 +1,6 @@
 //! The picture processing unit: LCD registers, display timing and video memory (GBATEK "GBA LCD
-//! Video Controller"). The scanline renderer is in [`render`], the debug views in [`debug`].
+//! Video Controller"). The scanline renderer is in [`render`] (backgrounds), [`obj`] (objects),
+//! [`window`] and [`compose`] (priorities and colour effects); the debug views are in [`debug`].
 //!
 //! # Timing (GBATEK "LCD Dimensions and Timings", "LCD I/O Interrupts and Status")
 //! A line is 1232 cycles (240 dots x 4 = 960 drawing cycles + 272 HBlank), a frame 228 lines
@@ -30,8 +31,11 @@
 //! mirrors and the byte-write rules (`bus.rs`). CPU stalls from simultaneous PPU access are not
 //! modelled (phase G12).
 
+pub mod compose;
 pub mod debug;
+pub mod obj;
 pub mod render;
+pub mod window;
 
 use crate::dma::{Dma, Timing};
 use crate::interrupts::{Interrupts, Irq};
@@ -103,6 +107,9 @@ pub struct Ppu {
     /// incremented by PB (x) and PD (y) after each drawn line; *not* reset per line.
     affine_x: [i32; 2],
     affine_y: [i32; 2],
+    /// The internal reference points as latched on the first line of the current vertical BG
+    /// mosaic block; affine layers with mosaic on draw from these instead.
+    mosaic_reference: [(i32, i32); 2],
     /// The frame being drawn and the last complete frame (0x00RRGGBB).
     back: Vec<u32>,
     front: Vec<u32>,
@@ -134,6 +141,7 @@ impl Ppu {
             next_event: HBLANK_START_CYCLE,
             affine_x: [0; 2],
             affine_y: [0; 2],
+            mosaic_reference: [(0, 0); 2],
             back: vec![0; SCREEN_WIDTH * SCREEN_HEIGHT],
             front: vec![0; SCREEN_WIDTH * SCREEN_HEIGHT],
             frame_ready: false,
@@ -333,6 +341,10 @@ impl Ppu {
         for v in self.affine_x.iter().chain(&self.affine_y) {
             w.u32(*v as u32);
         }
+        for (x, y) in self.mosaic_reference {
+            w.u32(x as u32);
+            w.u32(y as u32);
+        }
         w.u32s(&self.back);
         w.u32s(&self.front);
         w.bool(self.frame_ready);
@@ -360,6 +372,10 @@ impl Ppu {
         self.next_event = r.u64()?;
         for v in self.affine_x.iter_mut().chain(self.affine_y.iter_mut()) {
             *v = r.u32()? as i32;
+        }
+        for (x, y) in self.mosaic_reference.iter_mut() {
+            *x = r.u32()? as i32;
+            *y = r.u32()? as i32;
         }
         r.u32s(&mut self.back)?;
         r.u32s(&mut self.front)?;
