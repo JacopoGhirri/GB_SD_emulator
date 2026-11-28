@@ -248,13 +248,17 @@ fn emulate(
         {
             break;
         }
-        let snapshot = gba.cpu_snapshot();
-        if check.is_some() && snapshot.in_idle_loop() {
-            idle = true;
-            break;
-        }
-        if let Some(t) = trace.as_mut() {
-            writeln!(t, "{}", snapshot.trace_line()).map_err(|e| format!("trace: {e}"))?;
+        // The snapshot is only needed for the idle-loop check and the trace; skipping it keeps
+        // plain runs (the performance measurement) close to the frontend's `run_frame`.
+        if check.is_some() || trace.is_some() {
+            let snapshot = gba.cpu_snapshot();
+            if check.is_some() && snapshot.in_idle_loop() {
+                idle = true;
+                break;
+            }
+            if let Some(t) = trace.as_mut() {
+                writeln!(t, "{}", snapshot.trace_line()).map_err(|e| format!("trace: {e}"))?;
+            }
         }
         gba.step();
         instructions += 1;

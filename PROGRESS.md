@@ -1,6 +1,6 @@
 # PROGRESS — Game Boy Advance support
 
-**Current phase:** G12 Accuracy triage and performance (G11 done, tag `gba-phase-11-done`).
+**Current phase:** G13 Polish, robustness, packaging, documentation, release (G12 done, tag `gba-phase-12-done`).
 **Last updated:** 2026-11-28.
 
 This file is the *current status page*: keep it under about 150 lines. Real command output and long evidence go in
@@ -20,11 +20,13 @@ Game Boy project's full log (678 lines) is archived at `docs/archive/gb_markdown
   `ppu/*` and all five FuzzARM ROMs pass. **G8-G11:** `gb-sdl` plays `.gba` files (sound, battery saves, cartridge
   clock kept in `<game>.rtc`, save states F5/F6/F8);
   Owner GBA ROMs 1 and 2 boot, play, save and reload headlessly with no core change and no warnings.
+  **G12:** Game Pak prefetch buffer; alyosha-tas timing suite recorded (28 of 102 pass, rest triaged in
+  `docs/ACCURACY.md`); 3.3x real time headless in owner GBA ROM 1 gameplay, `gb-sdl` 36 % of one core.
   `gba-cli run <rom> --frames N` with traces, verdict registers, saves, screenshots/`--compare`/hashes and debug
   dumps (`--dump-layers/-tiles/-bgmap/-palette/-oam/-io/-mem`) runs ROMs headlessly. Instructions: `CLAUDE.md`, then the current phase file in
   `docs/phases/`. Phase index is in `CLAUDE.md` section 11.
 - **Checks:** `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`,
-  `scripts/run_all_tests.sh` (G11: 734 passed, 0 failed, 2 deliberate skips, 10 min 58 s; Game Boy core rows unchanged), `scripts/check_docs.sh`. Build and test in WSL:
+  `scripts/run_all_tests.sh` (G12: 748 passed, 0 failed, 2 deliberate skips, 12 min 09 s, Game Boy `doctor_trace` noisy 85-158 s: G13 item; Game Boy rows unchanged), `scripts/check_docs.sh`. Build and test in WSL:
   `wsl bash -lc "cd /mnt/c/Users/jacop/Desktop/projects/GB_SD_emulator && CARGO_TARGET_DIR=~/gb-target scripts/run_all_tests.sh"`.
 - **Git:** `master` tracks `origin/master`. The remote tag `game_boy_emulator_released` exists. Commits and phase
   tags are local until the owner says to push (CLAUDE.md section 7, rule 9).
@@ -42,7 +44,7 @@ Game Boy project's full log (678 lines) is archived at `docs/archive/gb_markdown
 - [x] G9 Audio (evidence: `docs/log/gba-09.md`; owner-reported fine 2026-11-28, Deck test waived by the owner): PSG, FIFOs, sound DMA, `--wav`, audio-paced frontend
 - [x] G10 Cartridge RTC (evidence: `docs/log/gba-10.md`; owner gate waived 2026-11-28, agent's checks accepted): GPIO + S-3511, `.rtc` sidecar; owner GBA ROM 2's clock set and relaunch checked by the agent
 - [x] G11 Save states (evidence: `docs/log/gba-11.md`; owner gate waived 2026-11-28, agent tested F5/F6/F8 on Xvfb): `GBAS` container, 22 stress/error tests, 67/68 fields caught, owner GBA ROM 1 state check
-- [ ] G12 Accuracy triage and performance
+- [x] G12 Accuracy triage and performance (evidence: `docs/log/gba-12.md`; Deck performance report deferred to G13 by the owner 2026-11-28; no toolchain): prefetch buffer, alyosha sweep 28/102, triage table, >= 3.3x real time
 - [ ] G13 Polish, robustness, packaging, documentation, release
 
 ## Decisions already made (plan authors; the owner asked for minimal steering, so these are defaults)
@@ -104,6 +106,19 @@ Change one only with a dated note here saying why.
   - DMA never stops half-way between steps, so `dma.last_channel` is always `None` at a save point: the one field
     the sensitivity check cannot catch.
   - Full scoreboard now about 11 min (target ~10): the owner GBA ROM 1 state check (~34 s) and `save_state` (~60 s). G12.
+- **G12 decisions (2026-11-28, details in `docs/log/gba-12.md`):**
+  - Oracle: alyosha-tas `gba-tests` (MIT, prebuilt, pinned; `unsafe/`, `Serial/`, jsmolka duplicates and the
+    mid-line `stripes_x_offset` left out), recorded per ROM with its failure value. mGBA suite / `hw-test` not built.
+  - Prefetch buffer (`prefetch.rs`): 8 halfwords; fills while the Game Pak bus is free; hit = 1 cycle; branch flushes
+    unless the target is the next buffered halfword; full or 128 KiB boundary pauses, restart N; a Game Pak data
+    access loses the halfword in flight and restarts sequential; an unstarted halfword is a direct read. The last
+    three are experiment results (log). 22 -> 28 alyosha ROMs; time box reached.
+  - `TIMER_START_DELAY` stays 0: delays 0-3 each made a different set pass (no evidence). `psr` confirms MRS SPSR
+    in System = CPSR; psr test 4 (mode bit 4 forced) left.
+  - Speed: text BGs drawn per tile, WAITCNT decoded once, `gba-cli` snapshots only for traces/checks. Owner GBA ROM 1
+    3.40-3.45x (intro), 3.30x (gameplay replay); owner GBA ROM 2 6.2-7.2x; `gb-sdl` 36 % / 25 % of one core.
+  - State version 2. Approved replay hashes re-recorded after review (owner GBA ROM 1: name entry gets one more scripted A).
+  - Accepted simplifications (former STAND-INs): MEMCNT bits 0/5, Thumb open-bus variants, HLE SWI cycle costs.
 - **G10 decisions (2026-11-28, details in `docs/log/gba-10.md`):**
   - Chip time = `base + offset + cycles / 16777216` (2000-2099); writes change only `offset`. The frontend stamps
     `base` (host UTC) at load and keeps `offset` in `<save>.rtc` (`gba-rtc 1` / `offset_seconds=N`), written only
@@ -158,6 +173,9 @@ Change one only with a dated note here saying why.
     jsmolka `t052` actually runs in bitmap mode 4 (its `bic` leaves bit 2), noted in the log.
 
 ## Owner inputs
+- [x] G12 (2026-11-28): toolchain: the owner tried, devkitPro's server refused (403); "implement the first
+      workaround" (prebuilt alyosha-tas ROMs). Accuracy depth: "Prefetch, time-boxed". Deck performance report:
+      "Defer to G13" (check CPU use and frame drops when testing the G13 package).
 - [x] G11 owner gate (2026-11-28): "If you can test the F5/F6/F8 functionalities yourself, do it and close the gate
       yourself": agent's Xvfb checks replace the owner-reported test; Deck check waived.
 - [x] G10 owner gate (2026-11-28): "I accept your checks": the agent's owner GBA ROM 2 clock-set/relaunch check and frontend
@@ -169,7 +187,7 @@ Change one only with a dated note here saying why.
 - [x] G8 owner gate (2026-11-28): Deck play test passed (owner-reported, GBC games unchanged); Deck session log
       waived; replay screenshots delegated to the agent. The owner prefers that the agent tests everything it can
       itself (Xvfb + xdotool in WSL, installed by the owner) and asks only for Deck/physical checks.
-- [ ] Whether the owner wants the mGBA test-suite toolchain installed (G12; default: no).
+- [ ] G13: Deck performance report (deferred from G12): CPU use and any frame drops during play.
 - [ ] Whether to push commits and tags (always ask).
 
 ## Open issues carried over from the Game Boy project (none block this work)
@@ -177,19 +195,20 @@ Change one only with a dated note here saying why.
   the Game Boy project closed. Check CI status with the owner once.
 - Known Game Boy accuracy failures are listed in `docs/ACCURACY.md`; they are not GBA work.
 
-## Stand-ins open after G11 (`grep -rn "STAND-IN\|TEST-ONLY" crates/`; none for phases 3-11)
+## Stand-ins after G12 (`grep -rn "STAND-IN\|TEST-ONLY" crates/`: no STAND-IN left)
 - Logged and ignored by decision (G8, not a stand-in): SWIs 1Ah-1Eh, 20h-2Ah (sound driver, MultiBoot, HardReset,
   CustomHalt) warn once and return.
-- phase 12: open-bus per-region Thumb variants; prefetch buffer (WAITCNT bit 14 stored only); MEMCNT bits 0/5; HLE SWI
-  cycle costs.
-- TEST-ONLY (permanent, `cfg(test)`): `timer::ReferenceTimers` and the bus reference mode (horizon check).
+- Accepted simplifications (G12, listed in `docs/ACCURACY.md`): open-bus per-region Thumb variants, MEMCNT bits 0/5,
+  HLE SWI cycle costs.
+- TEST-ONLY (permanent, `cfg(test)`): `timer::ReferenceTimers`, the bus reference mode (horizon check), the RTC's dead
+  battery; `gb-sdl` tiny GBA ROMs for its unit tests.
 
 ## TODO carried to later phases
+- Test time (G12: 12 min 09 s, target ~10): the Game Boy `doctor_trace` suite varies 85-158 s with unchanged code
+  (logs read from the Windows drive). G13: keep test data on the Linux file system in WSL.
 - If a game hangs while saving, revisit the instant-completion and Flash-ID decisions (G5 log, decisions 1-2);
   Owner GBA ROMs 1 and 2 save fine.
 
 ## Next (resume here)
-1. G12 (accuracy triage and performance), in progress. Done: alyosha-tas `gba-tests` fetched and pinned (102 ROMs,
-   recorded sweep `alyosha_sweep`: 22 pass), jsmolka `nes` gated. Owner (2026-11-28): no toolchain (devkitPro install
-   refused with 403), prefetch buffer time-boxed, Deck performance report deferred to G13. Next: prefetch buffer,
-   triage table, test time back to ~10 min.
+1. G13 (polish, robustness, packaging, documentation, release): read `docs/phases/gba-13-polish-release.md`.
+   Include the deferred G12 Deck performance check in the owner's Deck test of the package.

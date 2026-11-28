@@ -142,9 +142,15 @@ fn halt_wakes_on_ie_and_if_with_ime_off_without_running_a_handler() {
 ///   9 x BNE taken (2S + 1N, GBATEK "B")       18S + 9N
 ///   1 x BNE not taken                         1S
 ///   LDR code fetch before its data read       1S
-///   total = 1 + 10N + 30S  ->  261 at WAITCNT 0, 181 at 0x4317.
+///   total = 1 + 10N + 30S  ->  261 at WAITCNT 0, 181 at 0x0317 (0x4317 without prefetch).
 /// (Our CPU charges the fetch after a data access as N; GBATEK's per-instruction totals are the
 /// same, see docs/log/gba-02.md. Timer start delay is 0, unverified.)
+///
+/// With the prefetch buffer on (WAITCNT bit 14, 0x4317; phase G12), the STR's 1-cycle I/O write
+/// leaves the Game Pak bus free, so the buffer starts reading the next halfword. The MOV's fetch
+/// then waits 1 cycle for that halfword, 2 for the second one, and reads the word from the buffer
+/// in 1: 4 cycles instead of the 6 of a plain N-fetch. Every later fetch follows a branch, which
+/// empties the buffer, so they are unchanged: 181 - 2 = 179. (Rules: `prefetch.rs`.)
 fn timed_loop(waitcnt_hi: u32, waitcnt_lo: u32) -> u32 {
     let mut gba = machine(&[
         0xE3A0_4301,              // 0  mov r4, #0x04000000
@@ -167,9 +173,18 @@ fn timed_loop(waitcnt_hi: u32, waitcnt_lo: u32) -> u32 {
 #[test]
 fn waitcnt_changes_the_cycles_a_rom_loop_takes() {
     let slow = timed_loop(0x00, 0x00);
-    let fast = timed_loop(0x43, 0x17);
+    let fast = timed_loop(0x03, 0x17);
     assert_eq!(slow, 261, "WAITCNT = 0");
-    assert_eq!(fast, 181, "WAITCNT = 0x4317");
+    assert_eq!(fast, 181, "WAITCNT = 0x0317");
     // 10 N-fetches save 2 cycles each and 30 S-fetches save 2 each.
     assert_eq!(slow - fast, 80);
+}
+
+#[test]
+fn the_prefetch_buffer_serves_the_fetch_after_an_io_write() {
+    assert_eq!(
+        timed_loop(0x43, 0x17),
+        179,
+        "WAITCNT = 0x4317 (prefetch on)"
+    );
 }

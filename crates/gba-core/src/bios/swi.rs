@@ -7,15 +7,16 @@
 //! touches r13/r14: they are the Supervisor-mode copies here.
 //!
 //! Timing: memory-moving services make real, timed bus accesses; on top of that each call
-//! charges a fixed overhead and the maths functions a fixed cost. STAND-IN(phase 12): the
-//! real BIOS's cycle counts are not reproduced (G12 decides whether a game needs them).
+//! charges a fixed overhead and the maths functions a fixed cost. Accepted simplification (G12
+//! triage, docs/ACCURACY.md): the real BIOS's cycle counts are not reproduced; no game the owner
+//! plays depends on them, and only a real BIOS image (optional, `Bios::Image`) would be exact.
 
 use super::{decompress, math, memory};
 use crate::bus::{Access, Bus, REG_IME, REG_POSTFLG, REG_SOUNDBIAS};
 use crate::cpu::registers::*;
 use crate::cpu::Cpu;
 
-/// STAND-IN(phase 12): rough cycle costs, not measured on hardware.
+/// Rough cycle costs, not measured on hardware (accepted simplification, see the module comment).
 const HLE_SWI_OVERHEAD_CYCLES: u32 = 20;
 const HLE_MATH_CYCLES: u32 = 50;
 const HLE_AFFINE_CYCLES_PER_ITEM: u32 = 30;

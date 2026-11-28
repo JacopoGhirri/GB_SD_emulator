@@ -54,6 +54,7 @@ use crate::interrupts::{Interrupts, Irq};
 use crate::io::{self, HalfInfo, IO_SIZE, MEMCNT_MIRROR_MASK};
 use crate::keypad::Keypad;
 use crate::ppu::{self, Ppu, LCD_REGS_END, OAM_SIZE, PALETTE_SIZE};
+use crate::prefetch::{HalfCost, Prefetch};
 use crate::state::{StateError, StateReader, StateWriter};
 use crate::timer::{Timers, TIMER_COUNT};
 
@@ -175,6 +176,41 @@ const SECOND_ACCESS_WAITS: [u32; 3] = [2, 4, 8];
 const WAITCNT_SRAM: u32 = 0x3;
 const WAITCNT_FIRST_SHIFT: [u32; 3] = [2, 5, 8];
 const WAITCNT_SECOND_BIT: [u32; 3] = [4, 7, 10];
+/// WAITCNT bit 14: Game Pak prefetch buffer enable.
+const WAITCNT_PREFETCH: u32 = 1 << 14;
+
+/// Game Pak access costs decoded from WAITCNT. Derived state, never saved: rebuilt whenever
+/// WAITCNT changes (and after a state load), so a ROM access does not decode the register again
+/// (phase G12 performance work).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct GamePakTiming {
+    /// Cycles of one 16-bit ROM access in wait-state region 0, 1, 2.
+    rom: [HalfCost; 3],
+    /// Cycles of one SRAM access.
+    sram: u32,
+    prefetch: bool,
+}
+
+impl GamePakTiming {
+    fn from_waitcnt(waitcnt: u32) -> GamePakTiming {
+        let half = |ws: usize| HalfCost {
+            nonseq: 1 + FIRST_ACCESS_WAITS[((waitcnt >> WAITCNT_FIRST_SHIFT[ws]) & 3) as usize],
+            seq: 1 + if waitcnt >> WAITCNT_SECOND_BIT[ws] & 1 != 0 {
+                1
+            } else {
+                SECOND_ACCESS_WAITS[ws]
+            },
+        };
+        GamePakTiming {
+            rom: [half(0), half(1), half(2)],
+            sram: 1 + FIRST_ACCESS_WAITS[(waitcnt & WAITCNT_SRAM) as usize],
+            prefetch: waitcnt & WAITCNT_PREFETCH != 0,
+        }
+    }
+}
+/// First and last region numbers of the Game Pak bus (ROM wait-state windows and SRAM).
+const REGION_GAMEPAK_FIRST: u32 = REGION_ROM_WS0;
+const REGION_GAMEPAK_LAST: u32 = REGION_SRAM_MIRROR;
 /// MEMCNT bits 24-27: EWRAM wait states = 15 - value (GBATEK "GBA System Control", 4000800h).
 const MEMCNT_EWRAM_WAIT_SHIFT: u32 = 24;
 const MEMCNT_EWRAM_WAIT_MAX: u32 = 15;
@@ -241,8 +277,9 @@ pub struct Bus {
     /// Per-halfword read/write masks from the `io` table.
     io_table: Vec<Option<HalfInfo>>,
     /// Internal memory control (0x4000800 and its mirrors). Only the EWRAM wait field acts.
-    /// STAND-IN(phase 12): bit 0 (disable WRAM) and bit 5 (256K EWRAM off = 32K mirror) are
-    /// stored without effect; no game is expected to change them.
+    /// Accepted simplification (G12 triage, docs/ACCURACY.md): bit 0 (disable WRAM) and bit 5
+    /// (256K EWRAM off = 32K mirror) are stored without effect; games write the standard value
+    /// and never change them.
     memcnt: u32,
     /// Display: LCD registers, timing, renderer, and the video memories.
     pub(crate) ppu: Ppu,
@@ -253,9 +290,14 @@ pub struct Bus {
     /// Sound: owns the registers 0x060-0x0A7 (PSG, control, wave RAM, FIFOs).
     pub(crate) apu: Apu,
     power: Power,
+    /// The Game Pak prefetch buffer (phase G12, `prefetch.rs`).
+    prefetch: Prefetch,
+    /// WAITCNT decoded (derived, see the type).
+    gamepak: GamePakTiming,
     /// The most recently fetched opcode (Thumb: the halfword in both halves): what unmapped
-    /// reads return. STAND-IN(phase 12): GBATEK's per-region Thumb variants (BIOS/OAM/IWRAM mix
-    /// the neighbouring halfwords) and the LDR overwrite of OldLO/OldHI are not modelled.
+    /// reads return. Accepted simplification (G12 triage, docs/ACCURACY.md): GBATEK's per-region
+    /// Thumb variants (BIOS/OAM/IWRAM mix the neighbouring halfwords) and the LDR overwrite of
+    /// OldLO/OldHI are not modelled.
     open_bus: u32,
     /// The last opcode fetched from the BIOS, and whether the last fetch was inside the BIOS.
     bios_latch: u32,
@@ -306,6 +348,8 @@ impl Bus {
             dma: Dma::new(),
             apu: Apu::new(),
             power: Power::Running,
+            prefetch: Prefetch::new(),
+            gamepak: GamePakTiming::from_waitcnt(io::WAITCNT.reset),
             open_bus: 0,
             // Set to the documented after-boot value by `bios::set_boot_latch` once the CPU has
             // jumped to the cartridge (GBATEK: the opcode at [0xDC+8]).
@@ -463,7 +507,67 @@ impl Bus {
 
     /// Internal CPU cycles: the bus is idle but time passes.
     pub fn idle(&mut self, cycles: u32) {
+        self.prefetch_run(cycles);
         self.tick(cycles);
+    }
+
+    /// The CPU refills its pipeline at `target` (branch, exception); see `Prefetch::branch`.
+    pub fn branch(&mut self, target: u32) {
+        self.prefetch.branch(target);
+    }
+
+    // ---- Game Pak prefetch (see `prefetch.rs`) ----
+
+    fn prefetch_enabled(&self) -> bool {
+        self.gamepak.prefetch
+    }
+
+    /// The ROM halfword costs at `addr` (a ROM address).
+    fn half_cost(&self, addr: u32) -> HalfCost {
+        let ws = (((addr >> 24).saturating_sub(REGION_ROM_WS0) / 2) as usize).min(2);
+        self.gamepak.rom[ws]
+    }
+
+    /// Cycles in which the Game Pak bus is free: the prefetcher keeps reading.
+    fn prefetch_run(&mut self, cycles: u32) {
+        if self.prefetch.is_active() {
+            let cost = self.half_cost(self.prefetch.read_addr());
+            self.prefetch.run(cycles, cost);
+        }
+    }
+
+    /// Bookkeeping around a data access (CPU or DMA) that costs `cycles`.
+    fn data_access(&mut self, addr: u32, cycles: u32) {
+        if (REGION_GAMEPAK_FIRST..=REGION_GAMEPAK_LAST).contains(&(addr >> 24)) {
+            self.prefetch.bus_taken();
+        } else {
+            self.prefetch_run(cycles);
+        }
+        self.tick(cycles);
+    }
+
+    /// Cycles for an opcode fetch: through the prefetch buffer when it is on and the code runs
+    /// from ROM, otherwise a normal access (during which, outside the Game Pak, the unit runs).
+    fn code_fetch_cost(&mut self, addr: u32, width: Width, kind: Access) -> u32 {
+        let in_rom = matches!(decode(addr).0, Region::Rom(_));
+        if in_rom && self.prefetch_enabled() {
+            let halves = if width == Width::Word { 2 } else { 1 };
+            let cost = self.half_cost(addr);
+            if let Some(cycles) = self.prefetch.fetch(addr, halves, cost) {
+                return cycles;
+            }
+            let cycles = self.access_cost(addr, width, kind);
+            self.prefetch.start_after(addr.wrapping_add(2 * halves));
+            return cycles;
+        }
+        if in_rom {
+            // Prefetch off (or switched off): nothing is buffered.
+            self.prefetch.flush();
+            return self.access_cost(addr, width, kind);
+        }
+        let cycles = self.access_cost(addr, width, kind);
+        self.prefetch_run(cycles);
+        cycles
     }
 
     fn run_events(&mut self) {
@@ -522,11 +626,8 @@ impl Bus {
                 }
             }
             Region::Rom(ws) => {
-                let ws = ws as usize;
-                let n = 1 + self.rom_first_waits(ws);
-                let s = 1 + self.rom_second_waits(ws);
-                // STAND-IN(phase 12): the prefetch buffer (WAITCNT bit 14) is stored but has no
-                // effect on timing yet.
+                let HalfCost { seq: s, nonseq: n } = self.gamepak.rom[ws as usize];
+                // Opcode fetches through the prefetch buffer are costed in `code_fetch_cost`.
                 let forced_n = addr & ROM_BLOCK_MASK == 0;
                 let first = if kind == Access::N || forced_n { n } else { s };
                 if wide {
@@ -535,25 +636,9 @@ impl Bus {
                     first
                 }
             }
-            Region::Sram => 1 + FIRST_ACCESS_WAITS[(self.waitcnt() & WAITCNT_SRAM) as usize],
+            Region::Sram => self.gamepak.sram,
             // BIOS, IWRAM, I/O, OAM (32-bit, no wait states) and unmapped space.
             _ => 1,
-        }
-    }
-
-    fn waitcnt(&self) -> u32 {
-        u32::from(self.io_half(REG_WAITCNT))
-    }
-
-    fn rom_first_waits(&self, ws: usize) -> u32 {
-        FIRST_ACCESS_WAITS[((self.waitcnt() >> WAITCNT_FIRST_SHIFT[ws]) & 3) as usize]
-    }
-
-    fn rom_second_waits(&self, ws: usize) -> u32 {
-        if self.waitcnt() >> WAITCNT_SECOND_BIT[ws] & 1 != 0 {
-            1
-        } else {
-            SECOND_ACCESS_WAITS[ws]
         }
     }
 
@@ -563,7 +648,9 @@ impl Bus {
     pub fn fetch16(&mut self, addr: u32, kind: Access) -> u32 {
         // The program counter is where the fetch goes: decide BIOS access rights first.
         self.pc_in_bios = decode(addr).0 == Region::Bios;
-        let v = self.read16(addr, kind);
+        let v = self.value16(addr);
+        let cycles = self.code_fetch_cost(addr, Width::Half, kind);
+        self.tick(cycles);
         self.note_fetch(v | v << 16);
         v
     }
@@ -571,7 +658,9 @@ impl Bus {
     /// Fetch an ARM opcode.
     pub fn fetch32(&mut self, addr: u32, kind: Access) -> u32 {
         self.pc_in_bios = decode(addr).0 == Region::Bios;
-        let v = self.read32(addr, kind);
+        let v = self.value32(addr);
+        let cycles = self.code_fetch_cost(addr, Width::Word, kind);
+        self.tick(cycles);
         self.note_fetch(v);
         v
     }
@@ -657,27 +746,36 @@ impl Bus {
             Some(port) => self.backup_read(port, addr, Width::Byte),
             None => u32::from(self.peek8(addr)),
         };
-        self.tick(self.access_cost(addr, Width::Byte, kind));
+        self.data_access(addr, self.access_cost(addr, Width::Byte, kind));
         v
+    }
+
+    /// The halfword a read at `addr` returns, with the read's side effects (EEPROM).
+    fn value16(&mut self, addr: u32) -> u32 {
+        match self.backup_port(addr) {
+            Some(port) => self.backup_read(port, addr, Width::Half),
+            None => u32::from(self.peek16(addr)),
+        }
+    }
+
+    fn value32(&mut self, addr: u32) -> u32 {
+        match self.backup_port(addr) {
+            Some(port) => self.backup_read(port, addr, Width::Word),
+            None => self.peek32(addr),
+        }
     }
 
     /// Reads the aligned halfword (the CPU applies any rotation for misaligned addresses).
     pub fn read16(&mut self, addr: u32, kind: Access) -> u32 {
-        let v = match self.backup_port(addr) {
-            Some(port) => self.backup_read(port, addr, Width::Half),
-            None => u32::from(self.peek16(addr)),
-        };
-        self.tick(self.access_cost(addr, Width::Half, kind));
+        let v = self.value16(addr);
+        self.data_access(addr, self.access_cost(addr, Width::Half, kind));
         v
     }
 
     /// Reads the aligned word.
     pub fn read32(&mut self, addr: u32, kind: Access) -> u32 {
-        let v = match self.backup_port(addr) {
-            Some(port) => self.backup_read(port, addr, Width::Word),
-            None => self.peek32(addr),
-        };
-        self.tick(self.access_cost(addr, Width::Word, kind));
+        let v = self.value32(addr);
+        self.data_access(addr, self.access_cost(addr, Width::Word, kind));
         v
     }
 
@@ -686,7 +784,7 @@ impl Bus {
             Some(port) => self.backup_write(port, addr, u32::from(value), Width::Byte),
             None => self.poke8(addr, value),
         }
-        self.tick(self.access_cost(addr, Width::Byte, kind));
+        self.data_access(addr, self.access_cost(addr, Width::Byte, kind));
     }
 
     pub fn write16(&mut self, addr: u32, value: u16, kind: Access) {
@@ -694,7 +792,7 @@ impl Bus {
             Some(port) => self.backup_write(port, addr, u32::from(value), Width::Half),
             None => self.store16(addr & !1, value, 0xFFFF),
         }
-        self.tick(self.access_cost(addr, Width::Half, kind));
+        self.data_access(addr, self.access_cost(addr, Width::Half, kind));
     }
 
     pub fn write32(&mut self, addr: u32, value: u32, kind: Access) {
@@ -708,7 +806,7 @@ impl Bus {
                 self.store16(a + 2, (value >> 16) as u16, 0xFFFF);
             }
         }
-        self.tick(self.access_cost(addr & !3, Width::Word, kind));
+        self.data_access(addr & !3, self.access_cost(addr & !3, Width::Word, kind));
     }
 
     // ---- Accesses without timing (debugging, tests, the trace) ----
@@ -831,6 +929,9 @@ impl Bus {
     fn set_io_half(&mut self, reg: u32, value: u16) {
         let r = reg as usize;
         self.io[r..r + 2].copy_from_slice(&value.to_le_bytes());
+        if reg == REG_WAITCNT {
+            self.gamepak = GamePakTiming::from_waitcnt(u32::from(value));
+        }
     }
 
     /// The value a debug dump shows for `reg` (up to its first 4 bytes): readable halves as a CPU
@@ -1165,6 +1266,7 @@ impl Bus {
         self.dma.save_state(w);
         self.apu.save_state(w);
         w.bool(self.power == Power::Halted);
+        self.prefetch.save_state(w);
         w.u32(self.open_bus);
         w.u32(self.bios_latch);
         w.bool(self.pc_in_bios);
@@ -1178,6 +1280,7 @@ impl Bus {
         r.bytes(&mut self.ewram)?;
         r.bytes(&mut self.iwram)?;
         r.bytes(&mut self.io)?;
+        self.gamepak = GamePakTiming::from_waitcnt(u32::from(self.io_half(REG_WAITCNT)));
         self.memcnt = r.u32()? & io::MEMCNT.write_mask;
         self.ppu.load_state(r)?;
         self.interrupts.load_state(r)?;
@@ -1190,6 +1293,7 @@ impl Bus {
         } else {
             Power::Running
         };
+        self.prefetch.load_state(r)?;
         self.open_bus = r.u32()?;
         self.bios_latch = r.u32()?;
         self.pc_in_bios = r.bool()?;

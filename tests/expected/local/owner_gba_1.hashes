@@ -1,11 +1,16 @@
 # gba-cli run --hash-at values of owner_gba_1.input. Screens: publisher logo, title, professor,
 # name entry, bedroom, start menu, "SAVING...", "saved the game". Approved by the agent on the
 # owner's delegation, 2026-11-28 (phase G8 gate).
-400 ec05f8a6c40aa56b
-1000 99bfe871aa116f41
+# Phase G12 (2026-11-28): the Game Pak prefetch buffer makes the game run faster, so the scripted
+# presses land differently: the name entry now takes five A's ("AAAAA" instead of "AAAA"), the
+# logo sparkle is at another step, and by 7600 the "saved the game" box has already closed (it
+# shows at 7450; the save file is written). Same scenes; 2200 and 6600 are unchanged. Re-hashed
+# after an old/new screenshot review by the agent. Evidence: docs/log/gba-12.md.
+400 d5812129149c78be
+1000 e6ea1789819604f7
 2200 ffc275e6979a4d7b
-4000 d6cf4c9a3b7a1ff2
+4000 e4d174498eadfa0a
 6600 3d9bc1cff7c58734
-6800 92dc970ef5581430
-7250 d1388af6f6e4bc55
-7600 5207fbde48fc6d0a
+6800 65268a16f67ae8b0
+7250 57b364cc22e0350d
+7600 425b3855169b4530

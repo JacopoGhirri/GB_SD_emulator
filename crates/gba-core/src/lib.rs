@@ -19,6 +19,7 @@ pub mod interrupts;
 pub mod io;
 pub mod keypad;
 pub mod ppu;
+mod prefetch;
 pub mod state;
 pub mod timer;
 
@@ -123,8 +124,8 @@ impl CpuSnapshot {
 }
 
 /// Bump when the layout of any component's `save_state` changes. Old states are rejected, not
-/// guessed at.
-const STATE_VERSION: u32 = 1;
+/// guessed at. History: 1 = phase G11; 2 = phase G12 (the bus saves the prefetch buffer).
+const STATE_VERSION: u32 = 2;
 /// magic + version + BIOS mode + BIOS hash + cartridge id + payload length + payload checksum.
 const STATE_HEADER_LEN: usize = 4 + 4 + 1 + 8 + 8 + 4 + 8;
 const BIOS_MODE_HLE: u8 = 0;

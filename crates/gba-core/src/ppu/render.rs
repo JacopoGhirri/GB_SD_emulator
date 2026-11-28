@@ -285,8 +285,12 @@ impl Ppu {
                 let hofs = usize::from(self.reg(REG_BG0HOFS + 4 * bg as u32));
                 let vofs = usize::from(self.reg(REG_BG0HOFS + 4 * bg as u32 + 2));
                 let y = y - y % mosaic_v;
-                for (x, px) in out.iter_mut().enumerate() {
-                    *px = self.text_pixel(bg, x - x % mosaic_h + hofs, y + vofs);
+                if mosaic_h == 1 {
+                    self.text_line(bg, hofs, y + vofs, out);
+                } else {
+                    for (x, px) in out.iter_mut().enumerate() {
+                        *px = self.text_pixel(bg, x - x % mosaic_h + hofs, y + vofs);
+                    }
                 }
             }
             BgKind::Affine | BgKind::Bitmap(_) => {
@@ -324,6 +328,13 @@ impl Ppu {
         let cnt = self.bgcnt(bg);
         let (w, h) = self.text_size(bg);
         let (x, y) = (x & (w - 1), y & (h - 1));
+        let entry = self.text_entry(cnt, w, x, y);
+        self.text_tile_pixel(cnt, entry, x & 7, y & 7)
+    }
+
+    /// The screen entry (tile number, flips, palette bank) covering map pixel (`x`, `y`), both
+    /// already wrapped to the map size; `w` is the map width.
+    fn text_entry(&self, cnt: u16, w: usize, x: usize, y: usize) -> u16 {
         // Maps wider or taller than 256 pixels are 32x32-tile screen blocks laid out SC0 SC1 in
         // the upper row and SC2 SC3 in the lower row, each 2 KiB after the previous one; a
         // 256x512 map has only SC0 above SC1 (GBATEK "LCD VRAM BG Screen Data Format").
@@ -334,10 +345,40 @@ impl Ppu {
         let (bx, by) = (x % SCREEN_BLOCK_PIXELS, y % SCREEN_BLOCK_PIXELS);
         let entry_addr =
             screen_base + block * SCREEN_BLOCK + ((by / 8) * TILES_PER_BLOCK_ROW + bx / 8) * 2;
-        let entry = self.vram16(entry_addr);
+        self.vram16(entry_addr)
+    }
+
+    /// One line of a text background without horizontal mosaic: the screen entry is looked up
+    /// once per tile instead of once per pixel (phase G12 performance work). Same pixels as
+    /// [`Ppu::text_pixel`] at every x (`text_line_matches_text_pixel` checks it).
+    pub(super) fn text_line(
+        &self,
+        bg: usize,
+        hofs: usize,
+        y: usize,
+        out: &mut [u16; SCREEN_WIDTH],
+    ) {
+        let cnt = self.bgcnt(bg);
+        let (w, h) = self.text_size(bg);
+        let y = y & (h - 1);
+        let mut x = 0;
+        while x < SCREEN_WIDTH {
+            let mx = (x + hofs) & (w - 1);
+            let first = mx & 7;
+            let run = (8 - first).min(SCREEN_WIDTH - x);
+            let entry = self.text_entry(cnt, w, mx, y);
+            for (i, px) in out[x..x + run].iter_mut().enumerate() {
+                *px = self.text_tile_pixel(cnt, entry, first + i, y & 7);
+            }
+            x += run;
+        }
+    }
+
+    /// Pixel (`px`, `py`) of the tile named by screen `entry` (before flipping).
+    fn text_tile_pixel(&self, cnt: u16, entry: u16, px: usize, py: usize) -> u16 {
         let tile = usize::from(entry & ENTRY_TILE);
-        let mut px = x & 7;
-        let mut py = y & 7;
+        let mut px = px;
+        let mut py = py;
         if entry & ENTRY_HFLIP != 0 {
             px = 7 - px;
         }

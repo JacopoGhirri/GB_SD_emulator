@@ -23,6 +23,7 @@ mod common;
 
 use common::asm::{Asm, RomBuilder, COND_NE};
 use gba_core::{state, Bios, Cartridge, Gba, GbaConfig, Keys, StateError};
+use std::thread;
 
 // ---- I/O addresses and values (GBATEK "GBA I/O Map") ----
 const IO: u32 = 0x0400_0000;
@@ -117,6 +118,9 @@ fn system_program() -> (Vec<u8>, Labels) {
         .raw(MOV_R4_IO)
         .raw(0xE244_1004) // sub r1, r4, #4
         .str(0, 1, 0);
+    // WAITCNT as commercial games set it, prefetch buffer on (phase G12): every save point then
+    // also carries the buffer's state.
+    a.store16(IO + 0x204, 0x4317);
     // Video memory: noise everywhere, then registers.
     for dst in [
         VRAM,
@@ -700,28 +704,51 @@ fn the_test_programs_really_exercise_what_they_claim() {
 
 // ---- Dense scans ----
 
-/// Save at `saves` consecutive save points, load each into one reused machine, and compare
-/// the state bytes after a further 120 instructions on both.
+/// Save at `saves` consecutive save points, load each into a reused machine and into a fresh
+/// one, and compare the state bytes after a further 120 instructions on both.
+///
+/// Making the save points is sequential; checking them is independent, so (phase G12, test
+/// time) they are made in batches and each batch is checked on several threads. Each thread
+/// keeps its own reused machine for the whole scan, which still sees many different states
+/// loaded one after another. A failed check panics its thread and the scope re-raises it.
 fn dense_scan(rom: &[u8], saves: usize, what: &str) {
+    let workers = thread::available_parallelism()
+        .map_or(4, |n| n.get())
+        .min(8);
+    let mut reused: Vec<Gba> = (0..workers).map(|_| make(rom)).collect();
     let mut a = warmed_up(rom);
-    let mut c = make(rom);
-    for i in 0..saves {
-        for _ in 0..1 + i % 5 {
-            a.step();
+    let mut i = 0;
+    while i < saves {
+        // One batch: a few save points per worker (bounded memory, about 1 MB per state).
+        let mut batch = Vec::new();
+        while i < saves && batch.len() < 4 * workers {
+            for _ in 0..1 + i % 5 {
+                a.step();
+            }
+            batch.push((i, a.save_state()));
+            i += 1;
         }
-        let saved = a.save_state();
-        c.load_state(&saved)
-            .unwrap_or_else(|e| panic!("{what}: save point {i}: {e}"));
-        let mut a2 = make(rom);
-        a2.load_state(&saved).unwrap();
-        for _ in 0..120 {
-            a2.step();
-            c.step();
-        }
-        assert!(
-            a2.save_state() == c.save_state(),
-            "{what}: save point {i} diverged"
-        );
+        thread::scope(|scope| {
+            for (w, c) in reused.iter_mut().enumerate() {
+                let batch = &batch;
+                scope.spawn(move || {
+                    for (i, saved) in batch.iter().skip(w).step_by(workers) {
+                        c.load_state(saved)
+                            .unwrap_or_else(|e| panic!("{what}: save point {i}: {e}"));
+                        let mut a2 = make(rom);
+                        a2.load_state(saved).unwrap();
+                        for _ in 0..120 {
+                            a2.step();
+                            c.step();
+                        }
+                        assert!(
+                            a2.save_state() == c.save_state(),
+                            "{what}: save point {i} diverged"
+                        );
+                    }
+                });
+            }
+        });
     }
 }
 
@@ -773,11 +800,11 @@ fn rejects_wrong_magic_version_bios_and_cartridge() {
     bad[0] ^= 0xFF;
     assert_eq!(gba.load_state(&bad), Err(StateError::BadMagic));
     let mut bad = s.clone();
-    bad[4] = 0; // version 0: an older layout
-    assert_eq!(gba.load_state(&bad), Err(StateError::UnsupportedVersion(0)));
+    bad[4] = 1; // version 1: phase G11's layout, before the prefetch buffer (G12)
+    assert_eq!(gba.load_state(&bad), Err(StateError::UnsupportedVersion(1)));
     let mut bad = s.clone();
-    bad[4] = 2;
-    assert_eq!(gba.load_state(&bad), Err(StateError::UnsupportedVersion(2)));
+    bad[4] = 3; // a future layout
+    assert_eq!(gba.load_state(&bad), Err(StateError::UnsupportedVersion(3)));
 
     // Another BIOS: the same cartridge with a (synthetic) BIOS image.
     let mut other_bios = Gba::new(

@@ -193,6 +193,42 @@ fn text_bg_512_wide_map_uses_the_second_screen_block() {
     assert_eq!(p.text_pixel(0, 8, 0), TRANSPARENT, "colour 0");
 }
 
+/// The per-tile line renderer (phase G12) against the per-pixel reference, over pseudo-random
+/// VRAM and palette, every map size and colour depth, flips, and scroll values that split tiles.
+#[test]
+fn text_line_matches_text_pixel() {
+    let mut p = Ppu::new();
+    let mut seed = 0x1234_5678u32;
+    let mut next = || {
+        seed ^= seed << 13;
+        seed ^= seed >> 17;
+        seed ^= seed << 5;
+        seed
+    };
+    for b in p.vram.iter_mut() {
+        *b = next() as u8;
+    }
+    for b in p.palette.iter_mut() {
+        *b = next() as u8;
+    }
+    for size in 0..4u16 {
+        for bpp8 in [0u16, 1] {
+            for char_base in [0u16, 3] {
+                let cnt = size << 14 | bpp8 << 7 | char_base << 2 | 9 << 8;
+                p.set_reg(io::BG0CNT.addr, cnt);
+                for (hofs, y) in [(0, 0), (3, 17), (255, 100), (509, 300), (77, 511)] {
+                    let mut line = [0u16; SCREEN_WIDTH];
+                    p.text_line(0, hofs, y, &mut line);
+                    for (x, &got) in line.iter().enumerate() {
+                        let want = p.text_pixel(0, x + hofs, y);
+                        assert_eq!(got, want, "cnt {cnt:04X} hofs {hofs} y {y} x {x}");
+                    }
+                }
+            }
+        }
+    }
+}
+
 #[test]
 fn forced_blank_draws_white_and_backdrop_fills_the_rest() {
     let mut p = Ppu::new();

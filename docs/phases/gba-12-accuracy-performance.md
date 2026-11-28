@@ -54,13 +54,18 @@ Phase G11 gate met. Read `docs/ACCURACY.md` (the Game Boy scoreboard and triage 
   hypothesis and stop.
 
 ## Gate (definition of done)
-- [ ] `docs/ACCURACY.md` has the current GBA scoreboard (script-produced rows plus recorded sweeps) and triage table.
-- [ ] Every fix made has a test that failed before and passes after; Game Boy totals unchanged.
-- [ ] Performance gate met, with numbers in the log (or the owner explicitly accepts the measured speed).
-- [ ] Owner's Deck performance report logged.
-- [ ] `STAND-IN` grep for the whole tree is empty or each remaining tag is listed in `ACCURACY.md` as an accepted
-      simplification.
-- [ ] fmt, clippy, scoreboard green; docs, log, checklist, `PROGRESS.md`, tag `gba-phase-12-done`.
+- [x] `docs/ACCURACY.md` has the current GBA scoreboard (script-produced rows plus recorded sweeps) and triage table.
+      (2026-11-28: 748 passed; `alyosha_sweep` recorded 28/102; GBA triage table.)
+- [x] Every fix made has a test that failed before and passes after; Game Boy totals unchanged.
+      (Prefetch: `irq_timers` 0x4317 = 179 cycles, was 181; 6 alyosha ROMs newly pass. GB rows unchanged.)
+- [x] Performance gate met, with numbers in the log (or the owner explicitly accepts the measured speed).
+      (owner GBA ROM 1 3.30x gameplay / 3.40-3.45x intro, owner GBA ROM 2 6.2-7.2x; `docs/log/gba-12.md`.)
+- [x] Owner's Deck performance report logged. **Deferred to G13 by the owner (2026-11-28)**: checked with the G13
+      Deck package; laptop numbers stand in until then.
+- [x] `STAND-IN` grep for the whole tree is empty or each remaining tag is listed in `ACCURACY.md` as an accepted
+      simplification. (Empty except the convention line in `lib.rs`; three re-tagged as accepted, listed.)
+- [x] fmt, clippy, scoreboard green; docs, log, checklist, `PROGRESS.md`, tag `gba-phase-12-done`.
+      (Evidence: `docs/log/gba-12.md`. Test time 12 min 09 s, over the ~10 min target: G13 item.)
 
 ## Out of scope
 Pixel-FIFO PPU, cycle-exact bus contention beyond what a named game needs, link cable, e-Reader.

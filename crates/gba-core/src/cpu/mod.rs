@@ -144,6 +144,12 @@ impl Cpu {
     /// Set R15 and refill the pipeline in the current state (1N + 1S). The target is forcibly
     /// aligned (GBATEK "ARM CPU Memory Alignments": mis-aligned PC).
     pub fn jump(&mut self, bus: &mut Bus, target: u32) {
+        let aligned = if self.regs.thumb() {
+            target & !1
+        } else {
+            target & !3
+        };
+        bus.branch(aligned);
         if self.regs.thumb() {
             let t = target & !1;
             self.pipeline[0] = bus.fetch16(t, Access::N);
