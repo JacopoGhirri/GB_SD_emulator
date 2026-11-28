@@ -74,14 +74,31 @@ mGBA (MPL-2.0), NanoBoyAdvance, no$gba. Last resort after GBATEK and the test RO
 |---|---|---|---|
 | `jsmolka/gba-tests` | MIT | `a7113b67e63f83a9b321696ddd7042ccfad6c881` | `tests/roms/gba/jsmolka/` |
 | `DenSinH/FuzzARM` | GPL-3.0, **local use only, never commit or redistribute** | `a675329cd57da48e3e406216ba2d79dd7e09ee20` | `tests/roms/gba/fuzzarm/` |
-| mGBA `suite` | MIT | not fetched; needs devkitARM (decided in G12) | n/a |
-| `nba-emu/hw-test` | not yet checked | not fetched; look in phase G12 | n/a |
+| `alyosha-tas/gba-tests` | MIT (fork of jsmolka's suite, same licence file) | `66f5f1d60cd7030b600606886c76f5c821ecaf9d` | `tests/roms/gba/alyosha/` |
+| mGBA `suite` | MIT | **not built**: no prebuilt ROMs and devkitARM could not be installed (devkitPro's server returned 403 to both install routes, 2026-11-28; owner chose the alyosha ROMs instead) | n/a |
+| `nba-emu/hw-test` | BSD-3-Clause (moved to Codeberg) | **not built**: no prebuilt ROMs, needs devkitARM (same reason) | n/a |
 
 Both pins were confirmed with `git ls-remote` on 2026-11-22 (they matched the plan). Hashes are trust-on-first-use,
 computed on 2026-11-22. Phase G2 (2026-11-27) added, at the same pins: the section sources of `arm.gba` and
 `thumb.gba` (`arm/conditions.asm` ... `arm/block_transfer.asm`, `thumb/logical.asm` ... `thumb/memory.asm`), so a
 failing test number can be looked up, and FuzzARM's `README.md` and `asm/run_tests.asm`, `asm/run_test_ARM.asm`,
 `asm/run_test_THUMB.asm` (read only, GPL-3.0, never copied into this repository).
+Phase G12 (2026-11-28) added `nes/nes.asm` (jsmolka, same pin) and the alyosha-tas set: each group's `.gba` and
+`.asm`, `lib/`, `LICENSE`, `README.md` and the group READMEs, hashed on first download. Left out: `unsafe/` (its
+README says those ROMs crash real hardware), `Serial/` (link cable is a non-goal), the four ROMs byte-identical to
+jsmolka's (`memory.gba`, `ppu/hello`, `shades`, `stripes`), and `ppu/stripes_x_offset` (screen only; it changes the
+scroll in the middle of a line, which the line renderer cannot show by design).
+
+### How the alyosha-tas ROMs report (read from `lib/macros.inc` and the group sources, 2026-11-28)
+Same frame as jsmolka: `mov r12, 0`, the result in **r12**, `eval` (`m_vsync`, `m_test_eval r12`), `idle: b idle`;
+0 = passed. Many timing ROMs put the **measured value** (a timer count, a read-back) in r12 when it differs from the
+hardware value written in the `.asm`, so a failure value is often a count, not a test index. Group READMEs, in
+short: `Bus/` open-bus updates by DMA; `DMA/` ROM N/S decisions near 128 KiB boundaries and DMA pause timing;
+`Interactions/` the IRQ pipeline stalls while a DMA stalls the CPU; `LDM/` the LDM^ user-bank glitch ("hardware
+dependent", tested on a GBP); `irq/` IE/IF access around an interrupt, a timer disabled as it overflows; `prefetcher/`
+the Game Pak prefetch buffer (full buffer, branches, 128 KiB boundaries); `psr/` mode bit 4, SPSR in modes without
+one, IRQ-disable timing; `timer/` prescaler state at power on ("likely won't work with flash carts") and enabling at
+0xFFFF; `timing/` BIOS copies, DMA from BIOS, prefetch enable.
 
 ### How FuzzARM reports (read from the pinned `README.md` and `asm/run_tests.asm`, 2026-11-27)
 Each ROM runs 10,000 generated tests. All passed: it draws "End of testing" and parks in `mainloop: b mainloop`.
@@ -110,7 +127,7 @@ loop**. Quoted from `lib/macros.inc`: `movs r12, reg` / `beq .passed` / `bne .fa
 | `save/sram.gba`, `flash64.gba`, `flash128.gba` | **r12** | uninitialised read `0xFF`, mirrors, half/word loads, flash command sequences (`0xAA`/`0x55` at `0x0E005555`/`0x0E002AAA`, `0xA0` write, etc.) | backup detected from the **fake ID string embedded in the ROM**: `SRAM_V  `, `FLASH_V `, `FLASH1M_V   ` (**no version digits, space padded**) | no |
 | `ppu/hello.gba` | none (screen only) | draws "Hello world!" with the text library in mode 4 | VBlank wait, VRAM/palette writes | no |
 | `ppu/stripes.gba`, `shades.gba` | none (screen only) | mode 0, BG0, two colours / 16 shades | DISPCNT, BG0CNT, palette, VRAM | no |
-| `nes/nes.gba` | none | an NES emulator in a ROM; sources not fetched (only the `.gba`) | not read | not read |
+| `nes/nes.gba` | **r12** (read in G12 from `nes/nes.asm`) | behaviours NES emulators on the GBA rely on: code run from VRAM, the two-stage pipeline seen by self-modifying code, STMDA order into the DMA registers | DMA0 registers, VRAM | no |
 
 ### Decisions taken in G0 from the above
 - **G2 gets its verdict from the register, no `TEST-ONLY` mode-4 renderer is needed** (settled in G2: the harness

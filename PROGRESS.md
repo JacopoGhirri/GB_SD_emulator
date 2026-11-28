@@ -189,5 +189,7 @@ Change one only with a dated note here saying why.
   Owner GBA ROMs 1 and 2 save fine.
 
 ## Next (resume here)
-1. G12 (accuracy triage and performance): read `docs/phases/gba-12-accuracy-performance.md` and start. Ask the owner
-   once whether they want the mGBA test-suite toolchain (default: no). Win back the scoreboard's ~1 min over target.
+1. G12 (accuracy triage and performance), in progress. Done: alyosha-tas `gba-tests` fetched and pinned (102 ROMs,
+   recorded sweep `alyosha_sweep`: 22 pass), jsmolka `nes` gated. Owner (2026-11-28): no toolchain (devkitPro install
+   refused with 403), prefetch buffer time-boxed, Deck performance report deferred to G13. Next: prefetch buffer,
+   triage table, test time back to ~10 min.

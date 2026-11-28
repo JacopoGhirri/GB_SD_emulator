@@ -51,6 +51,7 @@ jobs:
           test -d tests/roms/game-boy-test-roms-v7.0 || { echo "test ROM bundle missing"; exit 1; }
           test -d tests/roms/gameboy-doctor || { echo "Doctor logs missing"; exit 1; }
           test -f tests/roms/gba/jsmolka/arm/arm.gba || { echo "GBA test ROMs missing"; exit 1; }
+          test -f tests/roms/gba/alyosha/timing/dma_long.gba || { echo "alyosha GBA test ROMs missing"; exit 1; }
 
       # Runs `cargo test --workspace` and prints the scoreboard (suite, passed, failed,
       # skipped); exits non-zero if any test fails. Tests that need the owner's own game
