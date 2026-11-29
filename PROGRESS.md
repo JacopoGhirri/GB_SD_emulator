@@ -1,7 +1,7 @@
 # PROGRESS — Game Boy Advance support
 
-**Current phase:** G13 Polish, robustness, packaging, documentation, release: all agent work done; **waiting for the
-owner** (Deck test of the package, first remote CI run). Then the gate commit and the tag `gba-phase-13-done`.
+**Current phase:** none. **The project is finished and shipped** (owner, 2026-11-29). G13 closed with the owner's
+Deck test (own Deck and a fresh installation on a second Deck: all good); tag `gba-phase-13-done`.
 **Last updated:** 2026-11-29.
 
 This file is the *current status page*. Real command output and long evidence go in `docs/log/gba-NN.md`; this file
@@ -45,7 +45,7 @@ whole on purpose (it is what a later reader needs most); the rest of this page i
 - [x] G10 Cartridge RTC (evidence: `docs/log/gba-10.md`; owner gate waived 2026-11-28, agent's checks accepted): GPIO + S-3511, `.rtc` sidecar; owner GBA ROM 2's clock set and relaunch checked by the agent
 - [x] G11 Save states (evidence: `docs/log/gba-11.md`; owner gate waived 2026-11-28, agent tested F5/F6/F8 on Xvfb): `GBAS` container, 22 stress/error tests, 67/68 fields caught, owner GBA ROM 1 state check
 - [x] G12 Accuracy triage and performance (evidence: `docs/log/gba-12.md`; Deck performance report deferred to G13 by the owner 2026-11-28; no toolchain): prefetch buffer, alyosha sweep 28/102, triage table, >= 3.3x real time
-- [ ] G13 Polish, robustness, packaging, documentation, release (evidence: `docs/log/gba-13.md`): robustness suite (3 HLE BIOS bugs fixed), corrupt-file runs, Deck package + self-test, docs; waiting for the owner's Deck test and CI check
+- [x] G13 Polish, robustness, packaging, documentation, release (evidence: `docs/log/gba-13.md`; owner-reported on two Decks 2026-11-29, one a fresh install): robustness suite (3 HLE BIOS bugs fixed), corrupt-file runs, Deck package + self-test, docs
 
 ## Decisions already made (plan authors; the owner asked for minimal steering, so these are defaults)
 Change one only with a dated note here saying why.
@@ -173,9 +173,10 @@ Change one only with a dated note here saying why.
     jsmolka `t052` actually runs in bitmap mode 4 (its `bic` leaves bit 2), noted in the log.
 
 ## Owner inputs
-- [ ] G13: Deck test of the new package (`docs/STEAMDECK.md` section 14), including the performance check deferred
-      from G12 (CPU use and any frame drops during play).
-- [ ] First remote GitHub Actions run (pending since G0 and since the Game Boy project): look at it once after a push.
+- [x] G13 (2026-11-29): Deck test of the package (`docs/STEAMDECK.md` section 14) on the owner's Deck and on a fresh
+      installation on a second Deck: "All is good, close all gates" (owner-reported; includes the game list, which
+      `docs/STEAMDECK.md` had marked unconfirmed). "The project is done and shipped."
+- [x] Remote GitHub Actions: runs on `master` succeed (seen with `gh run list`, 2026-11-29).
 - [ ] Whether to push commits and tags (always ask).
 - [x] G13 (2026-11-29): shared crate for the ~200 lines duplicated between `gb-cli` and `gba-cli`: **declined**, keep
       the copies (CLAUDE.md section 2). Gate: the agent finishes everything else; gate commit and tag wait for the Deck
@@ -206,9 +207,6 @@ Change one only with a dated note here saying why.
   battery; `gb-sdl` tiny GBA ROMs for its unit tests.
 
 ## Next (resume here)
-All agent work for G13 is done and committed (evidence: `docs/log/gba-13.md`, sessions 1 and 2). Left:
-1. **Owner:** unpack `release/gb-sdl-deck.tar.gz` on the Deck and go through `docs/STEAMDECK.md` section 14; report
-   what you see (logged verbatim as owner-reported). Push when you want and look at the first CI run.
-2. **Agent, after the report:** log it, tick the last G13 gate items, mark the STEAMDECK items confirmed, gate commit,
-   local tag `gba-phase-13-done`; then propose (do not run)
-   `git tag -a gba_emulator_released -m "Game Boy Advance support released"` and ask about pushing.
+Nothing. Every phase gate G0-G13 is closed and tagged. Proposed, for the owner to decide:
+`git tag -a gba_emulator_released -m "Game Boy Advance support released"` on the final commit, and pushing the
+gate commit and tags. Ideas for later work are in `docs/phases/gba-13-polish-release.md`, "What's next".

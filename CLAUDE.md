@@ -268,7 +268,7 @@ When behaviour is wrong, in order:
 | G10 | `docs/phases/gba-10-rtc.md` | Cartridge RTC (only if an owner game needs it) | RTC test + game check, or skipped by decision | done, tag `gba-phase-10-done` |
 | G11 | `docs/phases/gba-11-save-states.md` | Save states in core and frontend | round-trip at awkward moments; mutation check | done, tag `gba-phase-11-done` |
 | G12 | `docs/phases/gba-12-accuracy-performance.md` | Prefetch, timing triage, performance | scoreboard documented; >= 3x real time headless | done, tag `gba-phase-12-done` |
-| G13 | `docs/phases/gba-13-polish-release.md` | Robustness, Deck package, docs, cleanup | package on the Deck; docs checked; tag proposed | waiting for the owner's Deck test and CI check |
+| G13 | `docs/phases/gba-13-polish-release.md` | Robustness, Deck package, docs, cleanup | package on the Deck; docs checked; tag proposed | done, tag `gba-phase-13-done` (owner Deck test 2026-11-29) |
 
 Keep `PROGRESS.md` pointing at the current phase.
 

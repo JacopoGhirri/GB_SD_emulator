@@ -233,3 +233,15 @@ under the ~10 min target.
   part lists our own HLE source and docs (`crates/gba-core/src/bios.rs`, `bios/*.rs`, `tests/bios_swi.rs`,
   `tests/jsmolka_bios.rs`, `docs/phases/gba-04-dma-bios.md`); `... | grep -vE '\.(rs|md)$'` is empty, so no BIOS
   image is tracked.
+
+## Owner Deck test and CI (2026-11-29, gate)
+Owner-reported, verbatim: "I did the final testing on the steamdeck, both on mine and a new one for a fresh
+installation. ALl is good close all gates. Also in STEAMDECK.md there was an "Unverified" game menu thing, this is
+verified. The project is done and shipped."
+- Covers `docs/STEAMDECK.md` section 14 (list, Game Boy game, GBA game with L/R, sound, in-game save, state slots,
+  exit paths, performance); no CPU percentage was reported. The game list (section 11), the packaged layout,
+  `run.sh`, `saves/`, controls and back-button bindings are now marked confirmed in `docs/STEAMDECK.md`.
+- CI: `gh run list` shows the pushes for G10, G11, G12 and G13 session 1 completed with `success`; the run for
+  `658cf2a` (G13 session 2, the last code change) also completed with `success` (run 46257261569, 4 min 36 s).
+  Every GitHub Actions run on `master` is green.
+- Gate commit and local tag `gba-phase-13-done`.

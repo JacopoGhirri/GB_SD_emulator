@@ -62,13 +62,15 @@ accuracy.md` and `09-cleanup.md` for the checklists that worked.
       (2026-11-29, after the last code change: 760 passed, 0 failed, 2 deliberate skips, 9 min 54 s.)
 - [x] fmt, clippy `-D warnings` clean; `check_docs.sh` passes; the dead-code record and the stale-statement list are
       in the log. (Log: "Dead code", "Stale statements fixed"; check_docs: 49 files, 2026-11-29.)
-- [ ] Deck package built; owner's Deck report (task 6) logged; CI's first remote run observed by the owner.
-      (Package built, self-test and Xvfb smoke test passed 2026-11-29, log "Package"; **owner items pending**.)
+- [x] Deck package built; owner's Deck report (task 6) logged; CI's first remote run observed by the owner.
+      (Package built, self-test and Xvfb smoke test passed 2026-11-29, log "Package". Owner-reported 2026-11-29:
+      all checks good on the owner's Deck and on a fresh installation on a second Deck. CI: every GitHub Actions run
+      on `master` succeeds, up to `658cf2a` (G13 session 2); log "Owner Deck test and CI".)
 - [x] Final tree: `git status` clean, no `STAND-IN`/`TEST-ONLY` tags left unexplained, no ROMs/BIOS/saves tracked
       (`git ls-files | grep -iE '\.(gba|gb|gbc|sav|state[1-9])$|bios'` is empty). (2026-11-29: no STAND-IN; the five
       TEST-ONLY tags are listed in PROGRESS.md; the grep lists only our HLE source/doc files named `bios*` (`.rs`,
       `.md`), no image: `... | grep -vE '\.(rs|md)$'` is empty.)
-- [ ] Docs, log, checklist, `PROGRESS.md`; local tag `gba-phase-13-done`.
+- [x] Docs, log, checklist, `PROGRESS.md`; local tag `gba-phase-13-done`. (2026-11-29.)
 
 ## Release
 After the owner confirms the gate: propose, do not execute, the release steps: `git tag -a
