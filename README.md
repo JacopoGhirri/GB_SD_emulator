@@ -21,6 +21,20 @@ scoreboard, including what still fails and why, is in [docs/ACCURACY.md](docs/AC
 [cgb-acid2](https://github.com/mattcurrie/cgb-acid2) test ROMs, which draw this face only when
 the PPU is right. No commercial game is shown anywhere in this repository.*
 
+## AI disclaimer
+
+I have no Rust experience, and emulation was a new topic for me. This repository is an
+experiment: could I ship a working product on an unfamiliar subject, in a language I know nothing
+about, purely by carefully directing and orchestrating AI coding agents while holding them to my
+own engineering principles?
+
+The code was written by AI agents. My part was the engineering around them: splitting the work into
+phases with explicit gates ([docs/phases/](docs/phases/)), writing the rules the agents follow
+([CLAUDE.md](CLAUDE.md)), insisting that tests decide what is correct rather than anyone's memory
+of the hardware, reviewing the evidence logs ([docs/log/](docs/log/)), and testing the result on
+real hardware myself. Treat the code accordingly: it is well tested, but it has not been reviewed
+by an experienced Rust programmer.
+
 ## Features
 
 Game Boy and Game Boy Color (`gb-core`):
