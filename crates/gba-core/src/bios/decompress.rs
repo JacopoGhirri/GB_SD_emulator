@@ -3,7 +3,7 @@
 //! (16-bit writes) variant.
 //!
 //! All data moves through timed bus accesses, so a corrupt header can only make a long loop
-//! (the size field has 24 bits), never index host memory or panic. The type nibble of the
+//! (the size field has 24 bits; we cap it, see `HLE_MAX_OUTPUT`), never index host memory or panic. The type nibble of the
 //! header is not checked: GBATEK does not say what the BIOS does with a wrong one (unverified),
 //! so we decode as the function number says.
 
@@ -120,9 +120,28 @@ impl Sink {
     }
 }
 
+/// Largest decompressed size we produce: 256 KiB, the size of EWRAM, the biggest RAM a game can
+/// decompress into. The header allows 16 MiB; beyond 256 KiB the output only wraps through
+/// memory mirrors over itself, so no working game asks for more. The cap exists because our HLE
+/// runs the whole service inside one `step()`: a garbage 16 MiB header took about 0.9 s there
+/// (found by the G13 robustness sweep), freezing the frontend where hardware would stall the
+/// emulated game instead.
+const HLE_MAX_OUTPUT: u32 = 0x4_0000;
+
+/// Read the header word: (decompressed size, capped as above; data size bits).
 fn header(bus: &mut Bus, src: &mut Source) -> (u32, u32) {
     let h = src.word(bus);
-    (h >> SIZE_SHIFT, h & DATA_BITS_MASK)
+    let size = h >> SIZE_SHIFT;
+    if size > HLE_MAX_OUTPUT {
+        bus.warn_once(
+            "swi-decompress-size",
+            format!(
+                "BIOS decompression of {size} bytes: only the first {HLE_MAX_OUTPUT} produced \
+                 (larger than any RAM)"
+            ),
+        );
+    }
+    (size.min(HLE_MAX_OUTPUT), h & DATA_BITS_MASK)
 }
 
 /// SWI 11h (wide = false) / 12h (wide = true): LZ77UnComp. Flag bytes MSB first: 0 = copy one
@@ -447,5 +466,37 @@ mod tests {
         assert_eq!(b.peek16(VRAM), 1000);
         assert_eq!(b.peek16(VRAM + 2), 1024);
         assert_eq!(b.peek16(VRAM + 4), 1023);
+    }
+
+    /// Regression (G13 robustness sweep): a garbage header claiming 16 MiB took about 0.9 s
+    /// inside one step. Every service stops at 256 KiB of output and warns once.
+    #[test]
+    fn garbage_sizes_are_capped_at_ewram_size_and_warned_once() {
+        const HUGE: usize = 0xFF_FFFF;
+        /// (header type nibble, data-size bits, the service run on EWRAM -> IWRAM)
+        type Case = (u8, u8, fn(&mut Bus));
+        let services: [Case; 4] = [
+            (1, 0, |b| lz77(b, EW, IW, false)),
+            (3, 0, |b| run_length(b, EW, IW, false)),
+            (8, 1, |b| diff8(b, EW, IW, false)),
+            (8, 2, |b| diff16(b, EW, IW)),
+        ];
+        let mut b = bus_with(&[]);
+        for (kind, bits, service) in services {
+            for (i, v) in with_header(kind, bits, HUGE, &[]).iter().enumerate() {
+                b.write8(EW + i as u32, *v, Access::N);
+            }
+            let start = b.cycles();
+            service(&mut b);
+            // Capped, the slowest service here costs about 7 cycles per output byte (RL); a
+            // full 16 MiB would cost at least 2 cycles per byte (a read and a write per
+            // halfword), so this bound tells the two apart.
+            let spent = b.cycles() - start;
+            assert!(
+                spent < 16 * u64::from(HLE_MAX_OUTPUT),
+                "kind {kind}: {spent} cycles"
+            );
+        }
+        assert_eq!(b.take_warnings().len(), 1);
     }
 }
