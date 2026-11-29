@@ -1,7 +1,7 @@
 # Phase G4 evidence log: DMA and the high-level BIOS
 
 Commands run in WSL on 2026-11-27 (`CARGO_TARGET_DIR=~/gb-target`, rustc 1.100.0). Real output, trimmed.
-Plan: `C:\Users\jacop\.claude\plans\gba-g4-plan.md` (outside the repository), reviewed by the coordinator; the owner
+Plan: an agent plan file outside the repository (not committed), reviewed by the coordinator; the owner
 answered its open questions on 2026-11-27 (recorded below).
 
 ## What was built

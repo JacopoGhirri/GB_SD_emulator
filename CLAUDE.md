@@ -149,7 +149,7 @@ cargo run --release -p gb-sdl -- <rom|folder> # frontend: .gb/.gbc, and .gba fro
 ```
 **Build and test in WSL.** Windows Smart App Control blocks freshly built test executables. Use a login shell so
 cargo is on PATH and keep build output on the Linux file system:
-`wsl bash -lc "cd /mnt/c/Users/jacop/Desktop/projects/GB_SD_emulator && CARGO_TARGET_DIR=~/gb-target scripts/run_all_tests.sh"`.
+`wsl bash -lc "cd /mnt/c/<path-to-repo>/GB_SD_emulator && CARGO_TARGET_DIR=~/gb-target scripts/run_all_tests.sh"`.
 
 ## 6. Testing philosophy
 

@@ -1,7 +1,7 @@
 # Phase G6 evidence log: PPU I (display timing, backgrounds modes 0-5, debug dumps)
 
 Commands run in WSL on 2026-11-27 (`CARGO_TARGET_DIR=~/gb-target`, rustc 1.100.0). Real output, trimmed.
-Plan: `C:\Users\jacop\.claude\plans\read-claude-md-progress-md-and-lively-hummingbird-of-c5da2c65-7e07-4d1f-bf49-7afb183373a5.md`
+Plan: an agent plan file outside the repository (not committed).
 (outside the repository), approved by the owner before coding.
 
 ## Sources checked

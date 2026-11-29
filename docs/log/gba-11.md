@@ -235,7 +235,7 @@ disabled while recording
 disabled while recording
 recording saved to rec.txt (294 frames)
 == 6. folder mode: states go to saves/
-moved /home/jacop/g11fe/games/owner_gba_1.gba.sav to /home/jacop/g11fe/saves/owner_gba_1.gba.sav
+moved ~/g11fe/games/owner_gba_1.gba.sav to ~/g11fe/saves/owner_gba_1.gba.sav
 saved state 1 (835392 bytes)
 saves/: owner_gba_1.gba.sav 131072, owner_gba_1.gba.state1 835392
 ```

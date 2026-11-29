@@ -413,7 +413,7 @@ Total recorded play replayed in tests: ~36 min emulated, no panic or hang.
 Environment as before (WSL Ubuntu, rustc 1.100.0). **Automated gate items are done; the human items are open.**
 
 - [~] Blargg `dmg_sound` individual ROMs: **11 of 12 pass**. `10-wave trigger while on` fails (documented below, listed in `KNOWN_FAILING` in `tests/dmg_sound.rs`, which fails if it ever starts passing).
-- [ ] WAV dumps look/sound right: peak/RMS and pitch are checked by tests; **owner must listen** to `C:/Users/jacop/Desktop/gb_title_2400frames.wav` (40 s of owner GB ROM 1 from boot: intro and title music; made with `gb-cli run roms/owner_gb_1.gb --frames 2400 --wav ...`).
+- [ ] WAV dumps look/sound right: peak/RMS and pitch are checked by tests; **owner must listen** to `gb_title_2400frames.wav` on their desktop (not committed; 40 s of owner GB ROM 1 from boot: intro and title music; made with `gb-cli run roms/owner_gb_1.gb --frames 2400 --wav ...`).
 - [~] Owner confirms owner-game audio on desktop and Steam Deck. **Desktop (WSLg), owner-reported 2026-11-15: music sounds right; one audible hiccup on the "OWNER GB 1" title screen, otherwise fine.** Printed stats of that ~69 s session: `audio: 4119 frames paced, queue fill min/avg/max 751/2139/2400 stereo frames (target 2400), 1 underruns, 0 overflows` (the one underrun matches the one hiccup; cause unknown, possibly a WSLg audio-bridge or scheduling stall, not investigated). **Steam Deck: not tested, owner cannot test now; deferred (not waived).**
 - [~] Pacing is audio-driven; the headless soak below shows a stable queue over 10 minutes. Real-device drift not verified.
 
@@ -453,7 +453,7 @@ Wall time is 4.8 % *shorter* than nominal in both runs, with identical queue sta
 - Test suite time grew: `gb_local` now takes ~175-195 s (was ~65 s) because the APU runs every T-cycle.
 
 ### Phase 6: what I need from the owner
-1. Listen to `C:/Users/jacop/Desktop/gb_title_2400frames.wav` (I put it there; delete it when done). Does the title theme sound right (pitch, tempo, no harshness)?
+1. Listen to `gb_title_2400frames.wav` on your desktop (I put it there; delete it when done). Does the title theme sound right (pitch, tempo, no harshness)?
 2. Run `gb-sdl roms/owner_gb_1.gb` on desktop (WSLg): is the music right in the intro/title and in a battle, any crackle? Try keys 1-4 and +/-. Quit normally and send me the printed `audio:` line.
 3. Same on the Steam Deck (Game Mode: the line lands in `~/gb_log.txt`).
 4. Decide whether you want more effort on dmg_sound 10 (I recommend not).

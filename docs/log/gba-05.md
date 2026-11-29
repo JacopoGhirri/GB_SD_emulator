@@ -1,7 +1,7 @@
 # Phase G5 evidence log: backup memory (SRAM, Flash, EEPROM) and save files
 
 Commands run in WSL on 2026-11-27 (`CARGO_TARGET_DIR=~/gb-target`, rustc 1.100.0). Real output, trimmed.
-Plan: `C:\Users\jacop\.claude\plans\read-claude-md-progress-md-and-shimmering-patterson-of-6809f05e-5119-4956-b079-7be564a10784.md`
+Plan: an agent plan file outside the repository (not committed).
 (outside the repository), approved by the owner before coding.
 
 ## Sources checked

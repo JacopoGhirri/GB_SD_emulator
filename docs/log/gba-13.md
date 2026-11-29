@@ -176,7 +176,7 @@ files (`games/game.gba`, `games/Game.GBC`, `saves/game.sav`, `saves/game.state1`
 Smoke test of the unpacked tarball on the Linux file system, Xvfb + xdotool, test ROMs only (`cpu_instrs.gb`,
 `cgb-acid2.gbc`, jsmolka `flash128.gba` in `games/`; none of the owner's games were copied):
 ```
-config: /home/jacop/g13_pkg/gb-sdl-deck/config.ini
+config: ~/g13_pkg/gb-sdl-deck/config.ini
 loaded CPU_INSTRS
 saved .../screenshots/a_cpu_instrs.gb-shot-001.png
 loaded CGB-ACID2

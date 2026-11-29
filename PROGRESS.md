@@ -25,7 +25,7 @@ whole on purpose (it is what a later reader needs most); the rest of this page i
   ARM/Thumb code) passes after fixing 3 HLE BIOS bugs it found. Scoreboard and triage: `docs/ACCURACY.md`.
 - **How to run the checks** (build and test in WSL, CLAUDE.md section 5):
   `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `scripts/check_docs.sh`, and
-  `wsl bash -lc "cd /mnt/c/Users/jacop/Desktop/projects/GB_SD_emulator && CARGO_TARGET_DIR=~/gb-target scripts/run_all_tests.sh"`
+  `wsl bash -lc "cd /mnt/c/<path-to-repo>/GB_SD_emulator && CARGO_TARGET_DIR=~/gb-target scripts/run_all_tests.sh"`
   (G13: 760 passed, 0 failed, 2 deliberate skips, 9 min 54 s).
   Deck package: `scripts/package_deck.sh` (and `--self-test`) -> `release/gb-sdl-deck.tar.gz`; see `docs/STEAMDECK.md`.
 - **Git:** `master` tracks `origin/master`. The remote tag `game_boy_emulator_released` exists. All GBA commits and
