@@ -145,7 +145,7 @@ for running it on a Steam Deck, and `scripts/package_deck.sh` to build a ready-t
 | Screenshot | F12 | |
 | Fullscreen | F11 | |
 | Back to the game list / quit | Esc | hold Start+Select for 1.5 s |
-| Mute a sound channel / volume | 1-4 / + - | 5, 6: the GBA's sample channels (FIFO A, B) |
+| Mute a sound channel / volume | 1-4 (5, 6: the GBA's sample channels, FIFO A and B) / + - | |
 
 Everything can be rebound in `config.ini`; the commented template is
 [crates/gb-sdl/config.example.ini](crates/gb-sdl/config.example.ini).
