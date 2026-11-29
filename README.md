@@ -1,16 +1,16 @@
 # Game Boy / Game Boy Color / Game Boy Advance emulator (Rust)
 
-A Game Boy (DMG), Game Boy Color (CGB) and Game Boy Advance (GBA) emulator written in Rust, built
-as a learning project: readable code, hardware behaviour explained in comments, and every claim
-backed by a test. It plays owner GB ROMs 1 and 2 and owner GBC ROM 1 (Game Boy / Color) and owner GBA ROM 1 and
-Owner GBA ROM 2 (Game Boy Advance) with battery saves, the cartridge real-time clock, save states and sound,
-runs on a **Steam Deck** (gamepad and sound) through one frontend, and passes the community test
-ROMs it was built against (Blargg, Mooneye, acid2; jsmolka `gba-tests`, FuzzARM). The exact
-scoreboard, including what still fails and why, is in [docs/ACCURACY.md](docs/ACCURACY.md).
+A Game Boy (DMG), Game Boy Color (CGB) and Game Boy Advance (GBA) emulator in Rust, **written
+entirely by AI coding agents** ([Claude Code](https://claude.com/claude-code)). The author had never
+written Rust or worked on emulation, and wrote no code: the project tests whether high-level
+engineering direction alone is enough to ship a working product in an unfamiliar field and language.
+See [How this was built](#how-this-was-built).
 
-> **Status: finished.** Game Boy and Game Boy Color were released first (git tag
-> `game_boy_emulator_released`); Game Boy Advance support was added in phases G0-G13 (plan in
-> [docs/phases/](docs/phases/), rules in [CLAUDE.md](CLAUDE.md), status in [PROGRESS.md](PROGRESS.md)).
+The result plays owner GB ROMs 1 and 2 and owner GBC ROM 1 (Game Boy / Color) and owner GBA ROMs 1 and 2
+(Game Boy Advance) with battery saves, the cartridge real-time clock, save states and sound, runs
+on a **Steam Deck** through one frontend, and passes the community test ROMs it was built against
+(Blargg, Mooneye, acid2; jsmolka `gba-tests`, FuzzARM). The exact scoreboard, including what still
+fails and why, is in [docs/ACCURACY.md](docs/ACCURACY.md).
 
 | Game list | dmg-acid2 | cgb-acid2 |
 |---|---|---|
@@ -21,19 +21,51 @@ scoreboard, including what still fails and why, is in [docs/ACCURACY.md](docs/AC
 [cgb-acid2](https://github.com/mattcurrie/cgb-acid2) test ROMs, which draw this face only when
 the PPU is right. No commercial game is shown anywhere in this repository.*
 
-## AI disclaimer
+## How this was built
 
-I have no Rust experience, and emulation was a new topic for me. This repository is an
-experiment: could I ship a working product on an unfamiliar subject, in a language I know nothing
-about, purely by carefully directing and orchestrating AI coding agents while holding them to my
-own engineering principles?
+**The question.** Can someone with no background in a field, and no knowledge of the language,
+ship a working product by applying engineering principles and delegating all the implementation
+to AI agents? Working that way forces a bird's-eye view: the author could not judge the Rust or
+the hardware details directly, only whether a plan was coherent and whether the evidence held up.
 
-The code was written by AI agents. My part was the engineering around them: splitting the work into
-phases with explicit gates ([docs/phases/](docs/phases/)), writing the rules the agents follow
-([CLAUDE.md](CLAUDE.md)), insisting that tests decide what is correct rather than anyone's memory
-of the hardware, reviewing the evidence logs ([docs/log/](docs/log/)), and testing the result on
-real hardware myself. Treat the code accordingly: it is well tested, but it has not been reviewed
-by an experienced Rust programmer.
+**The author's role.** Planning and verification, not code. The author set the goals and scope,
+reviewed and edited the agents' instructions (the rulebook, [CLAUDE.md](CLAUDE.md), and the phase
+plans in [docs/phases/](docs/phases/)), decided whether each phase's gate was met, reviewed
+reference screenshots or explicitly delegated that review, made the scope trade-offs, and tested
+the result on two Steam Decks.
+
+**What the agents did.** Everything else: the detailed design, all the code and tests, fetching
+and pinning the test ROMs, debugging, and an evidence log for every phase with the real command
+output ([docs/log/](docs/log/)).
+
+**The process.** The work was split into 24 phases, each with a written plan and a pass/fail gate:
+10 for the Game Boy and Game Boy Color, released first as a finished emulator, then 14 to add the
+Game Boy Advance as a second project in the same repository (it had been deliberately kept out of
+scope until the first one shipped). Tests decide what is correct; a phase is done only when its
+gate is met and the evidence is logged.
+
+**In numbers.** About 150 commits, made on evenings and weekends; 760 automated tests, 0 failing;
+0 lines of code written by the author.
+
+**Lessons.**
+- *Plan before executing, hierarchically.* Project rules, then phase plans, then tasks, instead of
+  starting and seeing where it ends up. Even without following every technical nuance, it is
+  surprisingly doable to tell whether a plan makes sense. One decision fixed up front (every memory
+  access advances the whole machine, so timing is never a lookup table) is why both CPUs passed
+  their instruction test ROMs on the first full run.
+- *Tests beat the agents' memory.* Several hardware "facts" the agents recalled confidently were
+  wrong (a save-file layout for the clock, a colour-scaling formula, the reason a boot test failed).
+  Only pinned test ROMs and the documentation settled such questions, so neither the author nor the
+  agents had to be trusted on the details.
+- *Adversarial tests find real bugs.* A seeded robustness sweep that feeds corrupt ROMs, saves and
+  save states found three bugs in the emulated BIOS, including garbage input that kept one
+  instruction busy for 373 seconds and froze the frontend. Normal tests and real games had never
+  triggered them.
+- *Separation pays off, but only where it was designed in.* The emulator cores do no I/O, so the
+  GBA core was added next to the Game Boy core without changing it. The frontend had been written
+  for the Game Boy only and needed one planned refactoring phase before the GBA could use it.
+
+The code is extensively tested but has not been reviewed by an experienced Rust programmer.
 
 ## Features
 
