@@ -44,7 +44,7 @@ Game Boy Advance as a second project in the same repository (it had been deliber
 scope until the first one shipped). Tests decide what is correct; a phase is done only when its
 gate is met and the evidence is logged.
 
-**In numbers.** About 150 commits, made on evenings and weekends; 760 automated tests, 0 failing;
+**In numbers.** About 150 commits; 760 automated tests, 0 failing;
 0 lines of code written by the author.
 
 **Lessons.**
