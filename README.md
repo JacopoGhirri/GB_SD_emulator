@@ -112,7 +112,11 @@ display effects. See [docs/ACCURACY.md](docs/ACCURACY.md) for the details.
 
 ## Quick start
 
-Requirements: Rust stable ([rustup](https://rustup.rs/)) and the SDL2 development files for the
+**No Rust needed:** a ready-built package for the Steam Deck (or any Linux x86_64 with SDL2) is on
+the [Releases page](https://github.com/JacopoGhirri/GB_SD_emulator/releases/latest). Unpack it, put
+your own ROMs in `games/` and run `./gb-sdl`; its `README.txt` covers Steam Game Mode.
+
+To build from source instead. Requirements: Rust stable ([rustup](https://rustup.rs/)) and the SDL2 development files for the
 desktop frontend (`sudo apt install libsdl2-dev` on Debian/Ubuntu). The cores and the headless
 runners need nothing else. On Windows, build and run inside WSL.
 
