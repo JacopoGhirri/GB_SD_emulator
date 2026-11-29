@@ -1,35 +1,35 @@
 # PROGRESS — Game Boy Advance support
 
-**Current phase:** G13 Polish, robustness, packaging, documentation, release (in progress; G12 done, tag `gba-phase-12-done`).
-**Last updated:** 2026-11-28.
+**Current phase:** G13 Polish, robustness, packaging, documentation, release: all agent work done; **waiting for the
+owner** (Deck test of the package, first remote CI run). Then the gate commit and the tag `gba-phase-13-done`.
+**Last updated:** 2026-11-29.
 
-This file is the *current status page*: keep it under about 150 lines. Real command output and long evidence go in
-`docs/log/gba-NN.md` (one file per phase, you create it); this file only summarises and points there. The finished
-Game Boy project's full log (678 lines) is archived at `docs/archive/gb_markdowns/PROGRESS_gb.md`.
+This file is the *current status page*. Real command output and long evidence go in `docs/log/gba-NN.md`; this file
+only summarises and points there. The finished Game Boy project's full log is archived at
+`docs/archive/gb_markdowns/PROGRESS_gb.md`. The "Decisions" section below is the project's record of choices, kept
+whole on purpose (it is what a later reader needs most); the rest of this page is short.
 
 ## Where things stand (read this first)
-- **The Game Boy / Game Boy Color emulator is finished and released** (git tag `game_boy_emulator_released`, commit
-  `5bc29e2`). Baseline the GBA work must never lower: `scripts/run_all_tests.sh` -> 337 passed, 0 failed, 1
-  deliberate skip (WSL, 2026-11-17). Re-measured in G0: unchanged, plus 29 new GBA tests (366 passed, 0 failed, 2 deliberate skips).
-- **GBA work: CPU (G2), system (G3), DMA and BIOS (G4), saves (G5), PPU backgrounds (G6), sprites/effects (G7).**
-  `gba-core` has the ARM7TDMI (ARM + Thumb) on a cycle-accounted bus with the real memory map, a named I/O register
-  table, open bus, interrupts, timers and the PPU on an event horizon, keypad, HALT, four DMA channels, a high-level
-  BIOS (SWI 00h-19h, 1Fh in Rust), SRAM/Flash/EEPROM backup chips, LCD timing and a scanline renderer for BG modes
-  0-5, sprites (regular + affine), windows, blending and mosaic, sound (4 PSG channels, 2 DMA-fed FIFOs), the GPIO
-  port with the cartridge real-time clock (G10), whole-machine save states (G11); jsmolka `arm`/`thumb`/`memory`/`bios`/`save/*`/
-  `ppu/*` and all five FuzzARM ROMs pass. **G8-G11:** `gb-sdl` plays `.gba` files (sound, battery saves, cartridge
-  clock kept in `<game>.rtc`, save states F5/F6/F8);
-  Owner GBA ROMs 1 and 2 boot, play, save and reload headlessly with no core change and no warnings.
-  **G12:** Game Pak prefetch buffer; alyosha-tas timing suite recorded (28 of 102 pass, rest triaged in
-  `docs/ACCURACY.md`); 3.3x real time headless in owner GBA ROM 1 gameplay, `gb-sdl` 36 % of one core.
-  `gba-cli run <rom> --frames N` with traces, verdict registers, saves, screenshots/`--compare`/hashes and debug
-  dumps (`--dump-layers/-tiles/-bgmap/-palette/-oam/-io/-mem`) runs ROMs headlessly. Instructions: `CLAUDE.md`, then the current phase file in
-  `docs/phases/`. Phase index is in `CLAUDE.md` section 11.
-- **Checks:** `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`,
-  `scripts/run_all_tests.sh` (G12: 748 passed, 0 failed, 2 deliberate skips, 12 min 09 s, Game Boy `doctor_trace` noisy 85-158 s: G13 item; Game Boy rows unchanged), `scripts/check_docs.sh`. Build and test in WSL:
-  `wsl bash -lc "cd /mnt/c/Users/jacop/Desktop/projects/GB_SD_emulator && CARGO_TARGET_DIR=~/gb-target scripts/run_all_tests.sh"`.
-- **Git:** `master` tracks `origin/master`. The remote tag `game_boy_emulator_released` exists. Commits and phase
-  tags are local until the owner says to push (CLAUDE.md section 7, rule 9).
+- **One repository, two emulators, one frontend.** The Game Boy / Game Boy Color emulator (`gb-core`, `gb-cli`) is
+  finished and released (tag `game_boy_emulator_released`, commit `5bc29e2`); its test rows have not changed during
+  the GBA work. The Game Boy Advance emulator (`gba-core`, `gba-cli`) is feature-complete for this project's scope:
+  ARM7TDMI (ARM + Thumb) on a cycle-accounted bus with an event horizon and the Game Pak prefetch buffer; memory map,
+  I/O, interrupts, timers, four DMA channels; high-level BIOS (no BIOS file needed; an own dump can be used);
+  SRAM / Flash / EEPROM saves; PPU (BG modes 0-5, sprites, windows, blending, mosaic); sound (4 PSG channels,
+  2 FIFOs); cartridge real-time clock; whole-machine save states. `gb-sdl` plays `.gb`, `.gbc` and `.gba` from one
+  game list, on the desktop and on the Steam Deck.
+- **Owner games:** owner GBA ROMs 1 and 2 play, save and reload (owner-reported on the Deck in G8); approved replay
+  hashes guard them in `gba_local`. Owner GBA ROM 1 runs 3.3x real time headless; `gb-sdl` uses ~36 % of one desktop core.
+- **Test results:** jsmolka `arm`/`thumb`/`memory`/`bios`/`save/*`/`ppu/*`/`nes` and all five FuzzARM ROMs pass;
+  alyosha-tas timing suite 28 of 102 (recorded and triaged); the robustness suite (fuzzed ROMs, saves, states, random
+  ARM/Thumb code) passes after fixing 3 HLE BIOS bugs it found. Scoreboard and triage: `docs/ACCURACY.md`.
+- **How to run the checks** (build and test in WSL, CLAUDE.md section 5):
+  `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `scripts/check_docs.sh`, and
+  `wsl bash -lc "cd /mnt/c/Users/jacop/Desktop/projects/GB_SD_emulator && CARGO_TARGET_DIR=~/gb-target scripts/run_all_tests.sh"`
+  (G13: 760 passed, 0 failed, 2 deliberate skips, 9 min 54 s).
+  Deck package: `scripts/package_deck.sh` (and `--self-test`) -> `release/gb-sdl-deck.tar.gz`; see `docs/STEAMDECK.md`.
+- **Git:** `master` tracks `origin/master`. The remote tag `game_boy_emulator_released` exists. All GBA commits and
+  the tags `gba-phase-0-done` ... `gba-phase-12-done` are local until the owner says to push (CLAUDE.md 7, rule 9).
 
 ## Status by phase
 - [x] G0 Bootstrap (evidence: `docs/log/gba-00.md`; first remote CI run pending, owner): scope switch, `gba-core`/`gba-cli` skeleton, pinned test ROMs, harness, CI
@@ -45,7 +45,7 @@ Game Boy project's full log (678 lines) is archived at `docs/archive/gb_markdown
 - [x] G10 Cartridge RTC (evidence: `docs/log/gba-10.md`; owner gate waived 2026-11-28, agent's checks accepted): GPIO + S-3511, `.rtc` sidecar; owner GBA ROM 2's clock set and relaunch checked by the agent
 - [x] G11 Save states (evidence: `docs/log/gba-11.md`; owner gate waived 2026-11-28, agent tested F5/F6/F8 on Xvfb): `GBAS` container, 22 stress/error tests, 67/68 fields caught, owner GBA ROM 1 state check
 - [x] G12 Accuracy triage and performance (evidence: `docs/log/gba-12.md`; Deck performance report deferred to G13 by the owner 2026-11-28; no toolchain): prefetch buffer, alyosha sweep 28/102, triage table, >= 3.3x real time
-- [ ] G13 Polish, robustness, packaging, documentation, release (session 1 done, evidence: `docs/log/gba-13.md`; see "Next" for what is left)
+- [ ] G13 Polish, robustness, packaging, documentation, release (evidence: `docs/log/gba-13.md`): robustness suite (3 HLE BIOS bugs fixed), corrupt-file runs, Deck package + self-test, docs; waiting for the owner's Deck test and CI check
 
 ## Decisions already made (plan authors; the owner asked for minimal steering, so these are defaults)
 Change one only with a dated note here saying why.
@@ -173,65 +173,42 @@ Change one only with a dated note here saying why.
     jsmolka `t052` actually runs in bitmap mode 4 (its `bic` leaves bit 2), noted in the log.
 
 ## Owner inputs
+- [ ] G13: Deck test of the new package (`docs/STEAMDECK.md` section 14), including the performance check deferred
+      from G12 (CPU use and any frame drops during play).
+- [ ] First remote GitHub Actions run (pending since G0 and since the Game Boy project): look at it once after a push.
+- [ ] Whether to push commits and tags (always ask).
+- [x] G13 (2026-11-29): shared crate for the ~200 lines duplicated between `gb-cli` and `gba-cli`: **declined**, keep
+      the copies (CLAUDE.md section 2). Gate: the agent finishes everything else; gate commit and tag wait for the Deck
+      report and the CI check.
 - [x] G12 (2026-11-28): toolchain: the owner tried, devkitPro's server refused (403); "implement the first
       workaround" (prebuilt alyosha-tas ROMs). Accuracy depth: "Prefetch, time-boxed". Deck performance report:
-      "Defer to G13" (check CPU use and frame drops when testing the G13 package).
+      "Defer to G13".
 - [x] G11 owner gate (2026-11-28): "If you can test the F5/F6/F8 functionalities yourself, do it and close the gate
       yourself": agent's Xvfb checks replace the owner-reported test; Deck check waived.
-- [x] G10 owner gate (2026-11-28): "I accept your checks": the agent's owner GBA ROM 2 clock-set/relaunch check and frontend
-      `.rtc` checks replace the owner-reported test (waiver).
-- [x] G9 owner gate (2026-11-28): "the audio seem fine". Deck test waived after a clean first desktop run; the agent
-      runs desktop checks itself (real audio through WSLg PulseAudio).
+- [x] G10 owner gate (2026-11-28): "I accept your checks" (waiver).
+- [x] G9 owner gate (2026-11-28): "the audio seem fine". Deck test waived after a clean first desktop run.
 - [x] GBA games (2026-11-28): the ROMs in `roms/`. `owner_gba_1.gba` = OWNER GBA 1, ABDE, Flash 128 K, no RTC;
       `owner_gba_2.gba` = OWNER GBA 2, ABCE, Flash 128 K, cartridge RTC (G10). No game-code table exists.
-- [x] G8 owner gate (2026-11-28): Deck play test passed (owner-reported, GBC games unchanged); Deck session log
-      waived; replay screenshots delegated to the agent. The owner prefers that the agent tests everything it can
-      itself (Xvfb + xdotool in WSL, installed by the owner) and asks only for Deck/physical checks.
-- [ ] G13: Deck performance report (deferred from G12): CPU use and any frame drops during play.
-- [ ] Whether to push commits and tags (always ask).
+- [x] G8 owner gate (2026-11-28): Deck play test passed (owner-reported). The owner prefers that the agent tests
+      everything it can itself (Xvfb + xdotool in WSL) and asks only for Deck/physical checks.
 
-## Open issues carried over from the Game Boy project (none block this work)
-- Owner's last Deck launch of the final Game Boy package and the first GitHub Actions run were still pending when
-  the Game Boy project closed. Check CI status with the owner once.
-- Known Game Boy accuracy failures are listed in `docs/ACCURACY.md`; they are not GBA work.
+## Open issues (none block the release)
+- Known accuracy failures (Game Boy and GBA) are listed and triaged in `docs/ACCURACY.md`.
+- If a game hangs while saving, revisit the instant-completion and Flash-ID decisions (G5 log, decisions 1-2);
+  Owner GBA ROMs 1 and 2 save fine.
+- Logged and ignored by decision: SWIs 1Ah-1Eh, 20h-2Ah (sound driver, MultiBoot, HardReset, CustomHalt) warn once.
+  HLE caps (G13): affine sets at 0x10000 items, decompression at 256 KiB output, each with a one-time warning.
 
-## Stand-ins after G12 (`grep -rn "STAND-IN\|TEST-ONLY" crates/`: no STAND-IN left)
-- Logged and ignored by decision (G8, not a stand-in): SWIs 1Ah-1Eh, 20h-2Ah (sound driver, MultiBoot, HardReset,
-  CustomHalt) warn once and return.
+## Stand-ins (`grep -rn "STAND-IN\|TEST-ONLY" crates/`: no STAND-IN left)
 - Accepted simplifications (G12, listed in `docs/ACCURACY.md`): open-bus per-region Thumb variants, MEMCNT bits 0/5,
   HLE SWI cycle costs.
 - TEST-ONLY (permanent, `cfg(test)`): `timer::ReferenceTimers`, the bus reference mode (horizon check), the RTC's dead
   battery; `gb-sdl` tiny GBA ROMs for its unit tests.
 
-## TODO carried to later phases
-- Test time (G12: 12 min 09 s, target ~10): the Game Boy `doctor_trace` suite varies 85-158 s with unchanged code
-  (logs read from the Windows drive). G13: keep test data on the Linux file system in WSL.
-- If a game hangs while saving, revisit the instant-completion and Flash-ID decisions (G5 log, decisions 1-2);
-  Owner GBA ROMs 1 and 2 save fine.
-
 ## Next (resume here)
-G13 session 1 (2026-11-28) was stopped early by the owner; done and committed: robustness suite (2 HLE BIOS bugs
-fixed: affine overflow panic, 373 s hang from a garbage count), audit, dead-code pass, doctor-log cache + seconds
-column in the scoreboard, package `--self-test`, README / ARCHITECTURE (GBA section 10) / STEAMDECK (section 14) /
-package README rewritten. Checked before the commit: fmt, clippy `-D warnings`, `gba-core` unit + robustness + PPU
-+ bios tests, `gba-cli` and `gb-sdl` tests. **The full `run_all_tests.sh` was NOT re-run after these changes.**
-
-Left to close G13 (in this order):
-1. Run the full `scripts/run_all_tests.sh` in WSL: must be 0 failed, 748 + 11 new (9 robustness, 2 swi unit) =
-   759 passed expected; record the wall time (target ~10 min, check the doctor-log cache worked).
-2. Robustness deep sweep: `GBA_ROBUSTNESS_SCALE=3 cargo test -p gba-core --test robustness <name> -- --nocapture`
-   per test, read the `slow step:` lines; a 20x run spent >40 CPU-min in one test without failing. Fix the root
-   cause if it is a near-hang (likely another HLE BIOS service with a huge count/length), add a regression test.
-3. Task A.2: run `gba-cli` and `gb-sdl` (Xvfb) on generated corrupt `.gba`/`.sav`/`.rtc`/state files (not
-   committed): one-line error + exit 1, bad `.sav` moved to `.sav.bad`. Log the output.
-4. Build the package (`scripts/package_deck.sh`), smoke-test it on Xvfb (.gb/.gbc/.gba in the list, a GBA game
-   boots, saves, state slots).
-5. Docs still to do: `docs/ACCURACY.md` (paste the new table with the seconds column, add a GBA robustness line),
-   `docs/REFERENCES.md` check, CLAUDE.md (phase index ticked, layout, "GBA lessons" list in section 12), this
-   file's top summary as the finished-project page, tick/annotate every phase gate checklist G0-G13,
-   `scripts/check_docs.sh`.
-6. Owner: Deck test of the package (`docs/STEAMDECK.md` section 14, incl. the deferred G12 CPU-use / frame-drop
-   check), first remote CI run, decide on the shared-crate proposal (`docs/log/gba-13.md`, ~200 duplicated lines
-   between `gb-cli` and `gba-cli`), whether to push.
-7. Gate commit, local tag `gba-phase-13-done` after the owner's report; propose (do not run)
-   `git tag -a gba_emulator_released -m "Game Boy Advance support released"`.
+All agent work for G13 is done and committed (evidence: `docs/log/gba-13.md`, sessions 1 and 2). Left:
+1. **Owner:** unpack `release/gb-sdl-deck.tar.gz` on the Deck and go through `docs/STEAMDECK.md` section 14; report
+   what you see (logged verbatim as owner-reported). Push when you want and look at the first CI run.
+2. **Agent, after the report:** log it, tick the last G13 gate items, mark the STEAMDECK items confirmed, gate commit,
+   local tag `gba-phase-13-done`; then propose (do not run)
+   `git tag -a gba_emulator_released -m "Game Boy Advance support released"` and ask about pushing.

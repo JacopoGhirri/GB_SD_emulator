@@ -60,8 +60,10 @@ crates/gba-core/src/
   lib.rs                   public API (Gba struct)
   cpu/                     ARM7TDMI: registers, arm.rs, thumb.rs, alu/shifter, exceptions
   bus.rs                   memory map, access cost (wait states), owns every component
-  cartridge/               header, backup types (sram.rs, flash.rs, eeprom.rs), gpio/rtc
-  ppu/  apu/  dma.rs  timer.rs  interrupts.rs  keypad.rs  io.rs  bios.rs (HLE)  state.rs
+  cartridge/               header, backup types (sram.rs, flash.rs, eeprom.rs), gpio.rs/rtc.rs
+  bios.rs + bios/          HLE BIOS: stub image, SWI dispatch (swi.rs), math, memory copies, decompression, reset
+  ppu/  apu/  dma.rs  timer.rs  interrupts.rs  keypad.rs  io.rs  prefetch.rs  state.rs  input_script.rs
+crates/gba-core/tests/     ROM suites, hand-assembled ROM tests (common/asm.rs), robustness.rs, local replays
 crates/gba-cli/            headless runner
 crates/gb-sdl/             frontend for both consoles (game list, game loop, config, input, audio, saves)
 scripts/                   existing scripts + fetch_gba_test_roms.sh (added in phase G0)
@@ -251,22 +253,22 @@ When behaviour is wrong, in order:
 
 ## 11. Phase index
 
-| Phase | File | Outcome | Gate (short) |
-|---|---|---|---|
-| G0 | `docs/phases/gba-00-bootstrap.md` | Scope switch, `gba-core`/`gba-cli` skeleton, test-ROM fetch, harness, CI | harness runs; header parsed; ROMs fetched and pinned |
-| G1 | `docs/phases/gba-01-frontend-console.md` | Frontend made console-agnostic, Game Boy only | all Game Boy tests and behaviour unchanged |
-| G2 | `docs/phases/gba-02-cpu.md` | ARM7TDMI, ARM + Thumb, cycle-accounted | jsmolka `arm`, `thumb` pass; FuzzARM recorded |
-| G3 | `docs/phases/gba-03-memory-io-timers.md` | Memory map, I/O, interrupts, timers, wait states | jsmolka `memory` passes |
-| G4 | `docs/phases/gba-04-dma-bios.md` | DMA, HLE BIOS, halt | jsmolka `bios` passes |
-| G5 | `docs/phases/gba-05-saves.md` | SRAM, Flash, EEPROM, save files | jsmolka `save/*` pass; round trips |
-| G6 | `docs/phases/gba-06-ppu-backgrounds.md` | Display timing, BG modes 0-5, debug dumps | jsmolka `ppu/*` render; owner reviews |
-| G7 | `docs/phases/gba-07-ppu-sprites-effects.md` | Sprites, windows, blending, mosaic | per-layer tests; owner reviews |
-| G8 | `docs/phases/gba-08-first-playable.md` | GBA in `gb-sdl`; first real game plays | owner plays a game with save/reload |
-| G9 | `docs/phases/gba-09-audio.md` | Sound: 4 PSG channels + 2 DirectSound FIFOs | tests + owner listens (desktop and Deck) |
-| G10 | `docs/phases/gba-10-rtc.md` | Cartridge RTC (only if an owner game needs it) | RTC test + game check, or skipped by decision |
-| G11 | `docs/phases/gba-11-save-states.md` | Save states in core and frontend | round-trip at awkward moments; mutation check |
-| G12 | `docs/phases/gba-12-accuracy-performance.md` | Prefetch, timing triage, performance | scoreboard documented; >= 3x real time headless |
-| G13 | `docs/phases/gba-13-polish-release.md` | Robustness, Deck package, docs, cleanup | package on the Deck; docs checked; tag proposed |
+| Phase | File | Outcome | Gate (short) | Status |
+|---|---|---|---|---|
+| G0 | `docs/phases/gba-00-bootstrap.md` | Scope switch, `gba-core`/`gba-cli` skeleton, test-ROM fetch, harness, CI | harness runs; header parsed; ROMs fetched and pinned | done, tag `gba-phase-0-done` |
+| G1 | `docs/phases/gba-01-frontend-console.md` | Frontend made console-agnostic, Game Boy only | all Game Boy tests and behaviour unchanged | done, tag `gba-phase-1-done` |
+| G2 | `docs/phases/gba-02-cpu.md` | ARM7TDMI, ARM + Thumb, cycle-accounted | jsmolka `arm`, `thumb` pass; FuzzARM recorded | done, tag `gba-phase-2-done` |
+| G3 | `docs/phases/gba-03-memory-io-timers.md` | Memory map, I/O, interrupts, timers, wait states | jsmolka `memory` passes | done, tag `gba-phase-3-done` |
+| G4 | `docs/phases/gba-04-dma-bios.md` | DMA, HLE BIOS, halt | jsmolka `bios` passes | done, tag `gba-phase-4-done` |
+| G5 | `docs/phases/gba-05-saves.md` | SRAM, Flash, EEPROM, save files | jsmolka `save/*` pass; round trips | done, tag `gba-phase-5-done` |
+| G6 | `docs/phases/gba-06-ppu-backgrounds.md` | Display timing, BG modes 0-5, debug dumps | jsmolka `ppu/*` render; owner reviews | done, tag `gba-phase-6-done` |
+| G7 | `docs/phases/gba-07-ppu-sprites-effects.md` | Sprites, windows, blending, mosaic | per-layer tests; owner reviews | done, tag `gba-phase-7-done` |
+| G8 | `docs/phases/gba-08-first-playable.md` | GBA in `gb-sdl`; first real game plays | owner plays a game with save/reload | done, tag `gba-phase-8-done` |
+| G9 | `docs/phases/gba-09-audio.md` | Sound: 4 PSG channels + 2 DirectSound FIFOs | tests + owner listens (desktop and Deck) | done, tag `gba-phase-9-done` |
+| G10 | `docs/phases/gba-10-rtc.md` | Cartridge RTC (only if an owner game needs it) | RTC test + game check, or skipped by decision | done, tag `gba-phase-10-done` |
+| G11 | `docs/phases/gba-11-save-states.md` | Save states in core and frontend | round-trip at awkward moments; mutation check | done, tag `gba-phase-11-done` |
+| G12 | `docs/phases/gba-12-accuracy-performance.md` | Prefetch, timing triage, performance | scoreboard documented; >= 3x real time headless | done, tag `gba-phase-12-done` |
+| G13 | `docs/phases/gba-13-polish-release.md` | Robustness, Deck package, docs, cleanup | package on the Deck; docs checked; tag proposed | waiting for the owner's Deck test and CI check |
 
 Keep `PROGRESS.md` pointing at the current phase.
 
@@ -323,3 +325,24 @@ Keep `PROGRESS.md` pointing at the current phase.
 - Save files: `saves/<game>.sav`, written atomically (temp + rename), flushed on quit, SIGINT/SIGTERM, focus loss and
   every 30 s if changed; a wrong-size save is moved to `.sav.bad`, never overwritten.
 - Wall-clock RTC: the frontend stamps the save footer and advances the clock on load; the core stays deterministic.
+
+**GBA lessons (added at the end of the GBA project, 2026-11-29)**
+- *Read the verdict convention from the test ROM's source first* (G0). jsmolka keeps the failed test number in a
+  register (r12, or r7 for `thumb`), so the CPU phase needed no stand-in renderer, and "0" was not mistaken for "passed".
+- *The CPU on a cycle-accounted bus worked the first time again*: jsmolka `arm`/`thumb` and all five FuzzARM ROMs
+  passed on the first full run (G2). Section 4.2 is now proven twice.
+- *HLE BIOS services need bounds on garbage input.* A fuzzed affine SWI with a 32-bit count ran 373 s inside one
+  `step()`, and decompression with a 16 MiB header took ~1 s; both froze the frontend. HLE work that hardware spreads
+  over emulated time must be capped (with a warning), because it runs in host time. The robustness test found both
+  (and an overflow), as it found an overflow for the Game Boy. Print slow steps, not only hangs: the 1 s case passed
+  a 2 s limit.
+- *Hand-assembled mini ROMs* (`tests/common/asm.rs`) covered everything no suite covers: IRQ, DMA, FIFO audio,
+  PPU scenes, save states, fuzz. Writing the assembler helper early paid for itself many times over.
+- *Time-box timing suites and record them per ROM* (alyosha-tas: 28 of 102 after the prefetch box). Neither owner
+  game needed more. Constants with no evidence either way (timer start delay) stay at the simple value.
+- *Delegated owner gates work when they are explicit.* The owner asked the agent to test everything it could itself
+  (Xvfb + xdotool in WSL, real audio through WSLg). Each waiver has a date and a reason in PROGRESS.md.
+- *Keep large test data on the Linux file system in WSL.* Reading 1.8 GB of Doctor logs from `/mnt/c` made one suite
+  vary 85-158 s; `run_all_tests.sh` now copies them to `~/.cache` first.
+- *A sidecar file beats changing a save format* (`.rtc` next to the `.sav`): the save stays the exact chip size that
+  other emulators expect.

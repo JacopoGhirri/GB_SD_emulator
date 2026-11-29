@@ -56,13 +56,18 @@ accuracy.md` and `09-cleanup.md` for the checklists that worked.
 10. **Phase files**: every gate checklist ticked or annotated (waivers with date and reason).
 
 ## Gate (definition of done)
-- [ ] Robustness suite passes; bugs it found are fixed with regression tests and listed in the log.
-- [ ] `scripts/run_all_tests.sh`: 0 failed; totals recorded in `docs/ACCURACY.md`; Game Boy rows unchanged.
-- [ ] fmt, clippy `-D warnings` clean; `check_docs.sh` passes; the dead-code record and the stale-statement list are
-      in the log.
+- [x] Robustness suite passes; bugs it found are fixed with regression tests and listed in the log. (3 HLE BIOS
+      bugs: affine overflow, affine count hang, decompression size near-hang; `docs/log/gba-13.md`, 2026-11-29.)
+- [x] `scripts/run_all_tests.sh`: 0 failed; totals recorded in `docs/ACCURACY.md`; Game Boy rows unchanged.
+      (2026-11-29, after the last code change: 760 passed, 0 failed, 2 deliberate skips, 9 min 54 s.)
+- [x] fmt, clippy `-D warnings` clean; `check_docs.sh` passes; the dead-code record and the stale-statement list are
+      in the log. (Log: "Dead code", "Stale statements fixed"; check_docs: 49 files, 2026-11-29.)
 - [ ] Deck package built; owner's Deck report (task 6) logged; CI's first remote run observed by the owner.
-- [ ] Final tree: `git status` clean, no `STAND-IN`/`TEST-ONLY` tags left unexplained, no ROMs/BIOS/saves tracked
-      (`git ls-files | grep -iE '\.(gba|gb|gbc|sav|state[1-9])$|bios'` is empty).
+      (Package built, self-test and Xvfb smoke test passed 2026-11-29, log "Package"; **owner items pending**.)
+- [x] Final tree: `git status` clean, no `STAND-IN`/`TEST-ONLY` tags left unexplained, no ROMs/BIOS/saves tracked
+      (`git ls-files | grep -iE '\.(gba|gb|gbc|sav|state[1-9])$|bios'` is empty). (2026-11-29: no STAND-IN; the five
+      TEST-ONLY tags are listed in PROGRESS.md; the grep lists only our HLE source/doc files named `bios*` (`.rs`,
+      `.md`), no image: `... | grep -vE '\.(rs|md)$'` is empty.)
 - [ ] Docs, log, checklist, `PROGRESS.md`; local tag `gba-phase-13-done`.
 
 ## Release

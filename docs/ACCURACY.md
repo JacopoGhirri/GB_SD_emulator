@@ -1,58 +1,59 @@
 # Accuracy scoreboard
 
-Produced by `scripts/run_all_tests.sh` (run in WSL Ubuntu, rustc 1.100.0, Game Boy test ROMs v7.0 and the pinned GBA test ROMs present) on 2026-11-28 (GBA phase G12: prefetch buffer, alyosha-tas sweep; 12 min 09 s, of which the Game Boy `doctor_trace` suite took 158 s: it measured 85-158 s across runs with unchanged code, disk noise).
+Produced by `scripts/run_all_tests.sh` (run in WSL Ubuntu, rustc 1.100.0, Game Boy test ROMs v7.0 and the pinned GBA test ROMs present) on 2026-11-29 (GBA phase G13: robustness suite, decompression cap; 9 min 54 s wall time including the build). The `seconds` column is the time `cargo test` reports per test binary; the Game Boy `doctor_trace` suite now reads its logs from a copy on the Linux file system (`~/.cache/gb-sd-emulator/`), which took it from 85-158 s to 19 s.
 A "passed" test in a *recorded* sweep (Mooneye CGB, `cgb_sound`, `dmg_sound`, `acceptance/ppu`, `alyosha_sweep`) means the recorded results did not change; the per-ROM detail is under the table. SKIPPED counts tests that skipped for a missing ROM: the two skips are the deliberate missing-ROM tests in `harness_smoke` (Game Boy) and `gba_harness` (GBA).
-The Game Boy rows are unchanged since phase G1 (which added 9 `gb_sdl` unit tests); the rows from `unit: gba_cli` down to `saves` are the GBA work (G7 added `ppu_objects`, `ppu_effects`; G8 `gba_local`; G9 `audio_fifo`, `audio_determinism`, the GBA `wav`; G10 `rtc`; G11 the GBA `save_state` row (22 tests) and the owner GBA ROM 1 state check; G12 `alyosha_sweep`, `jsmolka_nes` in `jsmolka_cpu`, the prefetch test in `irq_timers` and 11 `gba_core` unit tests; the two rows named `save_state` are the Game Boy one (18) and the GBA one (22)).
+The Game Boy rows are unchanged since phase G1 (which added 9 `gb_sdl` unit tests); the rows from `unit: gba_cli` down to `saves` are the GBA work (G7 added `ppu_objects`, `ppu_effects`; G8 `gba_local`; G9 `audio_fifo`, `audio_determinism`, the GBA `wav`; G10 `rtc`; G11 the GBA `save_state` row (22 tests) and the owner GBA ROM 1 state check; G12 `alyosha_sweep`, `jsmolka_nes` in `jsmolka_cpu`, the prefetch test in `irq_timers` and 11 `gba_core` unit tests; G13 the GBA `robustness` row (9 tests) and 3 `gba_core` unit tests for the HLE BIOS bugs it found; the two rows named `save_state` are the Game Boy one (18) and the GBA one (22), and the two named `robustness` are the Game Boy one (7) and the GBA one (9)). Game Boy rows: unchanged in G13.
 
 ```
-suite                               passed  failed ignored  SKIPPED
-unit: gb_cli                             9       0       0        0
-acid2                                    7       0       0        0
-sdl_png_writer                           7       0       0        0
-wav                                      1       0       0        0
-unit: gb_core                          164       0       0        0
-audio_determinism                        1       0       0        0
-blargg_timing                            3       0       0        0
-cgb_sound                                1       0       0        0
-cpu_instrs                              12       0       0        0
-determinism                              2       0       0        0
-dmg_sound                                1       0       0        0
-doctor_trace                            11       0       0        0
-harness_smoke                            2       0       0        1
-mooneye                                  9       0       0        0
-gb_local                            2       0       0        0
-robustness                               7       0       0        0
-save_roundtrip                           5       0       0        0
-save_state                              18       0       0        0
-unit: gb_sdl                            99       0       0        0
-unit: gba_cli                           15       0       0        0
-jsmolka_screens                          2       0       0        0
-wav                                      2       0       0        0
-unit: gba_core                         256       0       0        0
-alyosha_sweep                            1       0       0        0
-audio_determinism                        2       0       0        0
-audio_fifo                               4       0       0        0
-bios_swi                                 9       0       0        0
-cpu_behaviour                            9       0       0        0
-dma                                      2       0       0        0
-fuzzarm                                  5       0       0        0
-gba_harness                              6       0       0        1
-gba_local                                3       0       0        0
-irq_timers                               4       0       0        0
-jsmolka_bios                             1       0       0        0
-jsmolka_cpu                              3       0       0        0
-jsmolka_memory                           1       0       0        0
-jsmolka_save                             4       0       0        0
-ppu_effects                              6       0       0        0
-ppu_objects                              8       0       0        0
-ppu_render                               8       0       0        0
-ppu_timing                               3       0       0        0
-rtc                                      5       0       0        0
-save_state                              22       0       0        0
-saves                                    6       0       0        0
-doc-tests gb_core                        0       0       0        0
-doc-tests gba_core                       0       0       0        0
-TOTAL                                  748       0       0        2
+suite                               passed  failed ignored  SKIPPED  seconds
+unit: gb_cli                             9       0       0        0      0.0
+acid2                                    7       0       0        0      7.8
+sdl_png_writer                           7       0       0        0      0.0
+wav                                      1       0       0        0      0.2
+unit: gb_core                          164       0       0        0      0.8
+audio_determinism                        1       0       0        0      0.6
+blargg_timing                            3       0       0        0      0.5
+cgb_sound                                1       0       0        0      3.7
+cpu_instrs                              12       0       0        0      9.0
+determinism                              2       0       0        0      3.5
+dmg_sound                                1       0       0        0      3.8
+doctor_trace                            11       0       0        0     19.3
+harness_smoke                            2       0       0        1      0.0
+mooneye                                  9       0       0        0     43.0
+gb_local                            2       0       0        0    187.5
+robustness                               7       0       0        0     10.1
+save_roundtrip                           5       0       0        0      0.0
+save_state                              18       0       0        0    140.4
+unit: gb_sdl                            99       0       0        0      0.4
+unit: gba_cli                           15       0       0        0      0.1
+jsmolka_screens                          2       0       0        0      0.8
+wav                                      2       0       0        0      3.5
+unit: gba_core                         259       0       0        0      0.9
+alyosha_sweep                            1       0       0        0      1.4
+audio_determinism                        2       0       0        0     10.1
+audio_fifo                               4       0       0        0      0.2
+bios_swi                                 9       0       0        0      0.0
+cpu_behaviour                            9       0       0        0      0.0
+dma                                      2       0       0        0      0.0
+fuzzarm                                  5       0       0        0      8.8
+gba_harness                              6       0       0        1      0.1
+gba_local                                3       0       0        0     83.5
+irq_timers                               4       0       0        0      0.0
+jsmolka_bios                             1       0       0        0      0.0
+jsmolka_cpu                              3       0       0        0      0.0
+jsmolka_memory                           1       0       0        0      0.0
+jsmolka_save                             4       0       0        0      0.3
+ppu_effects                              6       0       0        0      0.0
+ppu_objects                              8       0       0        0      0.1
+ppu_render                               8       0       0        0      0.1
+ppu_timing                               3       0       0        0      0.0
+robustness                               9       0       0        0     11.6
+rtc                                      5       0       0        0      0.0
+save_state                              22       0       0        0     32.8
+saves                                    6       0       0        0      0.0
+doc-tests gb_core                        0       0       0        0      0.0
+doc-tests gba_core                       0       0       0        0      0.0
+TOTAL                                  760       0       0        2
 
 per-ROM summaries printed by the sweeps:
   mem_timing
@@ -91,12 +92,12 @@ per-ROM summaries printed by the sweeps:
   alyosha/timer: 0 passed, 3 failed
   alyosha/timing: 1 passed, 4 failed
   ALYOSHA-SUMMARY: 28 passed, 74 failed
-  test a_state_saved_mid_replay_and_loaded_into_a_fresh_console_matches_approved_hashes ... owner_gba_1.state: 5 hashes match after loading a state saved at frame 3800 + 5000 steps (835407 bytes, 40.2 s)
-  test approved_replays_match ... owner_gba_2: 8 hashes match after 11600 frames (31.4 s)
-  owner_gba_1: 8 hashes match after 7600 frames (43.1 s)
+  test a_state_saved_mid_replay_and_loaded_into_a_fresh_console_matches_approved_hashes ... owner_gba_1.state: 5 hashes match after loading a state saved at frame 3800 + 5000 steps (835407 bytes, 40.4 s)
+  test approved_replays_match ... owner_gba_2: 8 hashes match after 11600 frames (31.2 s)
+  owner_gba_1: 8 hashes match after 7600 frames (42.8 s)
 ```
 
-## Game Boy Advance (phases G2-G7: CPU, memory map, I/O, interrupts, timers, DMA, BIOS, backup memory, PPU)
+## Game Boy Advance (phases G2-G13: CPU, memory map, I/O, interrupts, timers, DMA, BIOS, backup memory, PPU, sound, RTC, save states, robustness)
 | Suite | Result | Notes |
 |---|---|---|
 | jsmolka `arm.gba` | **pass** (r12 = 0 at the idle loop, 22,886 instructions) | gated, `jsmolka_cpu` |
@@ -129,6 +130,7 @@ per-ROM summaries printed by the sweeps:
 | jsmolka `nes.gba` | **pass** (r12 = 0, 51,812 instructions; code in VRAM, pipeline, STMDA into DMA registers) | gated (G12), `jsmolka_cpu` |
 | Hand-assembled prefetch timing (WAITCNT loop at 0x4317) | **pass**: 179 cycles, derived from the prefetch rules (181 without prefetch, as before) | gated (G12), `irq_timers` |
 | alyosha-tas `gba-tests` (102 ROMs: bus, DMA, interactions, LDM^, FIFO DMA, IRQ, memory, PPU, prefetcher, PSR, timer, timing) | **28 pass, 74 fail** (G12 start: 22). Per group: Bus 2/6, DMA 1/9, Interactions 0/16, LDM 8/8, STM 1/1, fifo_dma 2/9, irq 2/16, memory 2/2, ppu 3/8, prefetcher 6/18, psr 0/1, timer 0/3, timing 1/5 | recorded (exact outcome and failure value per ROM), `alyosha_sweep` |
+| Robustness (G13): too-short and absurd-size ROMs, 400 noise + 600 damaged ROMs, corrupt saves for every backup type, RTC extremes, 300 damaged states, 250 + 250 random ARM / Thumb programs from IWRAM | **pass** (no panic, no step over 2 s; found 3 HLE BIOS bugs (an overflow, two near-hangs), fixed: [log/gba-13.md](log/gba-13.md)) | gated, `robustness` |
 
 Not run: the mGBA `suite` and `nba-emu/hw-test` (no prebuilt ROMs; devkitARM could not be installed on the owner's
 machine, 2026-11-28), alyosha `ppu/stripes_x_offset` (a mid-scanline scroll change, screen only), `unsafe/` and
