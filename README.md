@@ -6,9 +6,9 @@ written Rust or worked on emulation, and wrote no code: the project tests whethe
 engineering direction alone is enough to ship a working product in an unfamiliar field and language.
 See [How this was built](#how-this-was-built).
 
-The result plays owner GB ROMs 1 and 2 and owner GBC ROM 1 (Game Boy / Color) and owner GBA ROMs 1 and 2
-(Game Boy Advance) with battery saves, the cartridge real-time clock, save states and sound, runs
-on a **Steam Deck** through one frontend, and passes the community test ROMs it was built against
+The result plays the owner's own Game Boy, Game Boy Color and Game Boy Advance cartridges (two GB,
+one GBC and two GBA games) with battery saves, the cartridge real-time clock, save states and sound,
+runs on a **Steam Deck** through one frontend, and passes the community test ROMs it was built against
 (Blargg, Mooneye, acid2; jsmolka `gba-tests`, FuzzARM). The exact scoreboard, including what still
 fails and why, is in [docs/ACCURACY.md](docs/ACCURACY.md).
 
