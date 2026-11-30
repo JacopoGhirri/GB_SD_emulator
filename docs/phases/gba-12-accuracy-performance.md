@@ -59,7 +59,7 @@ Phase G11 gate met. Read `docs/ACCURACY.md` (the Game Boy scoreboard and triage 
 - [x] Every fix made has a test that failed before and passes after; Game Boy totals unchanged.
       (Prefetch: `irq_timers` 0x4317 = 179 cycles, was 181; 6 alyosha ROMs newly pass. GB rows unchanged.)
 - [x] Performance gate met, with numbers in the log (or the owner explicitly accepts the measured speed).
-      (owner GBA ROM 1 3.30x gameplay / 3.40-3.45x intro, owner GBA ROM 2 6.2-7.2x; `docs/log/gba-12.md`.)
+      (GBA game 1 3.30x gameplay / 3.40-3.45x intro, GBA game 2 6.2-7.2x; `docs/log/gba-12.md`.)
 - [x] Owner's Deck performance report logged. **Deferred to G13 by the owner (2026-11-28)**: checked with the G13
       Deck package; laptop numbers stand in until then.
 - [x] `STAND-IN` grep for the whole tree is empty or each remaining tag is listed in `ACCURACY.md` as an accepted

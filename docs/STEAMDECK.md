@@ -98,7 +98,7 @@ messages of a working session, run `./gb-sdl` from Konsole in Desktop Mode.
 - `--fullscreen` itself in Game Mode (not needed: the game already opens full screen in Game Mode without it).
 - Cause of the original instant close (section 4).
 
-## 9. Sound (phase 6; owner-confirmed fine on the Deck 2026-11-16 with owner GBC ROM 1, 16 underruns in ~9.6 min, not audible)
+## 9. Sound (phase 6; owner-confirmed fine on the Deck 2026-11-16 with the GBC game, 16 underruns in ~9.6 min, not audible)
 - `gb-sdl` opens the default SDL audio device (48 kHz stereo) and paces the game by the audio clock. If the Deck has no usable audio device it prints a warning and falls back to timer pacing.
 - Keys (Desktop Mode): `1`-`4` mute channels 1-4 (GBA games also `5`/`6`: sample channels FIFO A/B), `+`/`-` volume. `--no-audio` turns sound off. On exit it prints one line of queue statistics (underruns should be 0).
 - Crackle or lag in Game Mode: none reported. If it appears, run `./gb-sdl 2>&1 | tee session.txt` from Konsole in Desktop Mode
@@ -176,7 +176,7 @@ in the game window with a built-in font, so there is nothing to install.
   `pad.rewind`, `fast_forward_speed`, `key.fast_forward` or `pad.fast_forward` still loads: those lines are
   ignored (a message is printed). Quick save / quick load (section 10) remain.
 
-## 13. Game Boy Advance games  [owner-confirmed on the Deck 2026-11-28: owner GBA ROMs 1 and 2, saves, L1/R1, Start+Select]
+## 13. Game Boy Advance games  [owner-confirmed on the Deck 2026-11-28: both GBA games, saves, L1/R1, Start+Select]
 The same binary, `run.sh`, folder layout and shortcut play `.gba` files: put them in `games/` next to the
 Game Boy ones. Updating an existing Deck folder: copy the new `gb-sdl`, `run.sh` and the games over it (keep your
 `config.ini` and `saves/`), run `chmod +x gb-sdl run.sh` once, and keep the same Steam shortcut. Differences from the Game Boy:
@@ -200,7 +200,7 @@ Game Boy ones. Updating an existing Deck folder: copy the new `gb-sdl`, `run.sh`
 - Emulator warnings (for example a BIOS call that is not implemented) show in the window title and are
   listed again at exit. A Game Mode session keeps no log (section 7), so when a game misbehaves run
   `./gb-sdl 2>&1 | tee session.txt` from Konsole in Desktop Mode and send `session.txt`.
-- Owner GBA ROM 2 and its sister releases have a clock on the cartridge, emulated since phase G10: it follows the
+- Some GBA games (one of the owner's among them) have a clock on the cartridge, emulated since phase G10: it follows the
   Deck's clock, and the difference to what the game set it to is kept in `saves/<game>.gba.rtc`.
 - If a GBA game does not start at all, the reason is in `last_error.txt` in the program folder (section 7),
   for example a damaged ROM file or an unreadable `bios =` file.
@@ -217,5 +217,5 @@ in Game Mode:
 7. Steam button, Exit game, and Start+Select back to the list both work.
 8. Performance: open the Quick Access menu (`...` button), Performance, and set the overlay level to show
    CPU use and frame rate. A GBA game should hold about 60 fps; on a desktop PC `gb-sdl` used about 36 % of
-   one core for owner GBA ROM 1 (phase G12), so the Deck should have headroom. Note the CPU percentage and any
+   one core for GBA game 1 (phase G12), so the Deck should have headroom. Note the CPU percentage and any
    stutter you see.

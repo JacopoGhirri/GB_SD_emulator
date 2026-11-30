@@ -49,8 +49,8 @@ Other sources (not used yet): `retrio/gb-test-roms`, `Gekkio/mooneye-test-suite`
 ## Cartridge header quick facts
 - 0x0100–0x014F header. Title 0x134–0x143, CGB flag 0x143, cart type 0x147, ROM size 0x148,
   RAM size 0x149, header checksum 0x14D.
-- Owner cart types: owner GB ROMs 1/2 = MBC3+RAM+BATTERY (0x13); owner GB ROM 3 = MBC5+RAM+BATTERY (0x1B);
-  Owner GBC ROMs 1/3/2 = MBC3+TIMER+RAM+BATTERY (0x10). Confirm from the header, do not hardcode.
+- Cart types of the owner's games: GB games 1 and 2 = MBC3+RAM+BATTERY (0x13); GB game 3 = MBC5+RAM+BATTERY (0x1B);
+  the GBC games = MBC3+TIMER+RAM+BATTERY (0x10). Confirm from the header, do not hardcode.
 
 ---
 

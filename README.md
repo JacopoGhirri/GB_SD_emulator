@@ -90,7 +90,7 @@ Game Boy Advance (`gba-core`):
   windows, blending and mosaic (scanline renderer).
 - **Sound**: the four Game Boy-style channels plus the two DMA-fed sample channels (FIFO A and B).
 - **Cartridges**: SRAM, Flash 64/128 KiB and EEPROM saves (detected from the ROM's ID string), and
-  the cartridge real-time clock (owner GBA ROM 2 and its sister releases).
+  the cartridge real-time clock that some GBA games use.
 
 Both:
 - **Saves**: battery saves written atomically; nine save-state slots per game, versioned and

@@ -3,14 +3,14 @@
 ## Goal
 A GBA game runs from the game list on the desktop and on the Steam Deck, silent for now, with input, battery
 saves and recorded-replay regression tests. This is a **compatibility and debugging** phase: most code exists; the
-work is finding what real games need beyond test ROMs (the Game Boy equivalent was owner GB ROMs 1/2, and it found
+work is finding what real games need beyond test ROMs (the Game Boy equivalent was the owner's two GB games, and it found
 no bugs because the test ROMs had been thorough: do not assume that here, GBA games are far harder on an emulator).
 
 ## Prerequisites
 Phases G0-G7 gates met. **Human action required, ask once, now:**
 1. Which GBA games do you want to play? (At least one is needed for the gate; ideally one per backup type you care
-   about. If the answer is a known series, say which titles: owner GBA ROM 1 and its sister release use Flash and no RTC; owner GBA ROM 2 and its sister releases
-   use Flash and an RTC, which is phase G10. Nothing in this plan assumes a title.)
+   about. Say which backup type and whether a cartridge clock each one uses, if known: an RTC is phase G10.
+   Nothing in this plan assumes a title.)
 2. Put your own dumped ROMs in `games/` (or `roms/`). Do not search for, download, or suggest sources for ROMs.
 3. Confirm you can test on the Deck for this phase (a USB stick or SSH copy of the package, as before).
 Record the answers and each game's header facts (code, size, detected backup type) in `PROGRESS.md`. If no ROM is
@@ -64,10 +64,10 @@ present, do tasks 1-4 and 8 only, then ask.
       (**owner-reported**, with the Deck session's messages logged: `./gb-sdl 2>&1 | tee session.txt` from Konsole,
       contents into `docs/log/gba-08.md`. *2026-11-28: `gb_log.txt` came from an older launcher; the packaged
       `run.sh` keeps no log of a normal session, only `last_error.txt` after a failure.* **Met 2026-11-28:**
-      Owner GBA ROMs 1 + 2, owner-reported on the Deck; the session log was waived by the owner in favour of the agent's
+      Both GBA games, owner-reported on the Deck; the session log was waived by the owner in favour of the agent's
       Linux desktop runs; `docs/log/gba-08.md`, "Owner gate".)
 - [x] At least one recorded replay with owner-approved hashes passes in `gba_local.rs`; replay twice gives identical
-      hashes (determinism). *(2026-11-28: owner GBA ROMs 1 and 2 agent-scripted replays; screenshot approval delegated
+      hashes (determinism). *(2026-11-28: both GBA games agent-scripted replays; screenshot approval delegated
       to the agent by the owner; run twice with identical hashes; must-fail control fails.)*
 - [x] No panic or hang over each game's longest replay; `Gba::take_warnings()` output for each game is recorded
       and every item either fixed or explained. *(2026-11-28: none for either game; `docs/log/gba-08.md`.)*

@@ -3,8 +3,8 @@
 ## Goal
 Support the cartridge RTC chip (Seiko S-3511) used by some games, only **if a game the owner plays needs it**.
 Decide at the start: ask the owner (or read PROGRESS.md from G8) whether any named game uses an RTC. Games with a
-clock include owner GBA ROM 2 and its sister releases (verify by game code from the headers, `ABCE`, `ABFE`, `ABGE`
-for the English releases); owner GBA ROM 1 and its sister release do not have one. Without an RTC, such games still boot but report
+clock include GBA game 2 and its sister releases (verify by the game code in the header); GBA game 1 and its
+sister release do not have one. Without an RTC, such games still boot but report
 a dry battery and disable time-based features.
 **If no named game needs it: mark this phase "skipped by decision" with the date, tick nothing else, tag
 `gba-phase-10-skipped`, and move on.**
@@ -50,7 +50,7 @@ Boy RTC design notes: `docs/archive/gb_markdowns/PROGRESS_gb.md` ("RTC save form
 
 ## Gate (definition of done)
 - [x] Protocol, BCD, offset-persistence and determinism tests pass (evidence: `docs/log/gba-10.md`, "Tests").
-- [x] If an owner game uses the RTC: clock set and survives a relaunch (**owner-reported**). Owner GBA ROM 2 uses it;
+- [x] If an owner game uses the RTC: clock set and survives a relaunch (**owner-reported**). GBA game 2 uses it;
       the agent checked it headlessly (wall clock set to 10:00, relaunch 3.5 h later reads about 1:30 PM) and the
       `.rtc` file path in the real frontend; **waived by the owner 2026-11-28** ("I accept your checks"; evidence:
       `docs/log/gba-10.md`, "Owner gate").

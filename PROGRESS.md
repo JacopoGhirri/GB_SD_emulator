@@ -18,8 +18,8 @@ whole on purpose (it is what a later reader needs most); the rest of this page i
   SRAM / Flash / EEPROM saves; PPU (BG modes 0-5, sprites, windows, blending, mosaic); sound (4 PSG channels,
   2 FIFOs); cartridge real-time clock; whole-machine save states. `gb-sdl` plays `.gb`, `.gbc` and `.gba` from one
   game list, on the desktop and on the Steam Deck.
-- **Owner games:** owner GBA ROMs 1 and 2 play, save and reload (owner-reported on the Deck in G8); approved replay
-  hashes guard them in `gba_local`. Owner GBA ROM 1 runs 3.3x real time headless; `gb-sdl` uses ~36 % of one desktop core.
+- **Owner games:** both GBA games play, save and reload (owner-reported on the Deck in G8); approved replay
+  hashes guard them in `gba_local`. GBA game 1 runs 3.3x real time headless; `gb-sdl` uses ~36 % of one desktop core.
 - **Test results:** jsmolka `arm`/`thumb`/`memory`/`bios`/`save/*`/`ppu/*`/`nes` and all five FuzzARM ROMs pass;
   alyosha-tas timing suite 28 of 102 (recorded and triaged); the robustness suite (fuzzed ROMs, saves, states, random
   ARM/Thumb code) passes after fixing 3 HLE BIOS bugs it found. Scoreboard and triage: `docs/ACCURACY.md`.
@@ -40,10 +40,10 @@ whole on purpose (it is what a later reader needs most); the rest of this page i
 - [x] G5 Backup memory (evidence: `docs/log/gba-05.md`): SRAM, Flash 64/128 K, EEPROM 512 B/8 K; jsmolka save/* pass; `gba-cli --save`
 - [x] G6 PPU I (evidence: `docs/log/gba-06.md`; screenshots owner-approved 2026-11-27): LCD timing, BG modes 0-5, debug dumps; jsmolka bios + ppu pass
 - [x] G7 PPU II (evidence: `docs/log/gba-07.md`; screenshot review delegated by the owner to the agent 2026-11-28): sprites, windows, blending, mosaic
-- [x] G8 First playable (evidence: `docs/log/gba-08.md`; owner-reported on the Deck 2026-11-28, session log waived, replay screenshots delegated): GBA in `gb-sdl`, owner GBA ROMs 1 + 2
+- [x] G8 First playable (evidence: `docs/log/gba-08.md`; owner-reported on the Deck 2026-11-28, session log waived, replay screenshots delegated): GBA in `gb-sdl`, both GBA games
 - [x] G9 Audio (evidence: `docs/log/gba-09.md`; owner-reported fine 2026-11-28, Deck test waived by the owner): PSG, FIFOs, sound DMA, `--wav`, audio-paced frontend
-- [x] G10 Cartridge RTC (evidence: `docs/log/gba-10.md`; owner gate waived 2026-11-28, agent's checks accepted): GPIO + S-3511, `.rtc` sidecar; owner GBA ROM 2's clock set and relaunch checked by the agent
-- [x] G11 Save states (evidence: `docs/log/gba-11.md`; owner gate waived 2026-11-28, agent tested F5/F6/F8 on Xvfb): `GBAS` container, 22 stress/error tests, 67/68 fields caught, owner GBA ROM 1 state check
+- [x] G10 Cartridge RTC (evidence: `docs/log/gba-10.md`; owner gate waived 2026-11-28, agent's checks accepted): GPIO + S-3511, `.rtc` sidecar; GBA game 2's clock set and relaunch checked by the agent
+- [x] G11 Save states (evidence: `docs/log/gba-11.md`; owner gate waived 2026-11-28, agent tested F5/F6/F8 on Xvfb): `GBAS` container, 22 stress/error tests, 67/68 fields caught, GBA game 1 state check
 - [x] G12 Accuracy triage and performance (evidence: `docs/log/gba-12.md`; Deck performance report deferred to G13 by the owner 2026-11-28; no toolchain): prefetch buffer, alyosha sweep 28/102, triage table, >= 3.3x real time
 - [x] G13 Polish, robustness, packaging, documentation, release (evidence: `docs/log/gba-13.md`; owner-reported on two Decks 2026-11-29, one a fresh install): robustness suite (3 HLE BIOS bugs fixed), corrupt-file runs, Deck package + self-test, docs
 
@@ -99,13 +99,13 @@ Change one only with a dated note here saying why.
     runs an entry. GBA replays run in parallel threads (about 36 s for both).
 - **G11 decisions (2026-11-28, details in `docs/log/gba-11.md`):**
   - Header: `GBAS`, version 1, BIOS mode + image hash, cartridge id (FNV of header 0xA0..0xC0 + ROM size), length,
-    FNV-1a checksum; transactional load. State 835 KB for owner GBA ROM 1 (both frame buffers kept: 300 KB).
+    FNV-1a checksum; transactional load. State 835 KB for GBA game 1 (both frame buffers kept: 300 KB).
   - The RTC host-time `base` is a session setting, not state (changed G10's component layout before version 1).
   - Loads are refused if scheduled events lie before the cycle count or more than one period after it (a damaged
     state could otherwise hang catch-up loops). RTC write index validated (could panic). `Gba::dma_pending()` added.
   - DMA never stops half-way between steps, so `dma.last_channel` is always `None` at a save point: the one field
     the sensitivity check cannot catch.
-  - Full scoreboard now about 11 min (target ~10): the owner GBA ROM 1 state check (~34 s) and `save_state` (~60 s). G12.
+  - Full scoreboard now about 11 min (target ~10): the GBA game 1 state check (~34 s) and `save_state` (~60 s). G12.
 - **G12 decisions (2026-11-28, details in `docs/log/gba-12.md`):**
   - Oracle: alyosha-tas `gba-tests` (MIT, prebuilt, pinned; `unsafe/`, `Serial/`, jsmolka duplicates and the
     mid-line `stripes_x_offset` left out), recorded per ROM with its failure value. mGBA suite / `hw-test` not built.
@@ -115,9 +115,9 @@ Change one only with a dated note here saying why.
     three are experiment results (log). 22 -> 28 alyosha ROMs; time box reached.
   - `TIMER_START_DELAY` stays 0: delays 0-3 each made a different set pass (no evidence). `psr` confirms MRS SPSR
     in System = CPSR; psr test 4 (mode bit 4 forced) left.
-  - Speed: text BGs drawn per tile, WAITCNT decoded once, `gba-cli` snapshots only for traces/checks. Owner GBA ROM 1
-    3.40-3.45x (intro), 3.30x (gameplay replay); owner GBA ROM 2 6.2-7.2x; `gb-sdl` 36 % / 25 % of one core.
-  - State version 2. Approved replay hashes re-recorded after review (owner GBA ROM 1: name entry gets one more scripted A).
+  - Speed: text BGs drawn per tile, WAITCNT decoded once, `gba-cli` snapshots only for traces/checks. GBA game 1
+    3.40-3.45x (intro), 3.30x (gameplay replay); GBA game 2 6.2-7.2x; `gb-sdl` 36 % / 25 % of one core.
+  - State version 2. Approved replay hashes re-recorded after review (GBA game 1: name entry gets one more scripted A).
   - Accepted simplifications (former STAND-INs): MEMCNT bits 0/5, Thumb open-bus variants, HLE SWI cycle costs.
 - **G10 decisions (2026-11-28, details in `docs/log/gba-10.md`):**
   - Chip time = `base + offset + cycles / 16777216` (2000-2099); writes change only `offset`. The frontend stamps
@@ -125,7 +125,7 @@ Change one only with a dated note here saying why.
     when it changes; `--record` and headless runs use the fixed base 2000-01-01 00:00:00.
   - Power-on chip = good battery: 24-hour mode, no power-off flag. Weekday derived (0 = Sunday, unverified).
     Control register not persisted. GPIO present on every cartridge, all ROM mirrors, 8-bit writes ignored.
-  - Owner GBA ROM 2 resets the chip in its new-game sequence; with a working clock its text timing shifts, so three approved
+  - GBA game 2 resets the chip in its new-game sequence; with a working clock its text timing shifts, so three approved
     `owner_gba_2` hashes were re-recorded (2500, 9000; 6000 moved to 6100), same scenes, screenshots reviewed.
 - **G9 decisions (2026-11-28, details in `docs/log/gba-09.md`):**
   - `apu/` owns I/O 0x060-0x0A7; PSG code adapted from `gb-core` (periods x4, two wave banks). The 512 Hz frame
@@ -134,7 +134,7 @@ Change one only with a dated note here saying why.
   - Timers report each overflow with its cycle; DMA1/2 special timing = FIFO mode (4 words, fixed destination, FIFO
     chosen by DAD), started at the next instruction boundary.
   - No high-pass filter, no PWM-resolution emulation, PSG centred; unverified FIFO edge cases listed in the log.
-  - Owner GBA ROM 1 headless with sound: 223 frames/s (3.7x real time; G8 silent: 276). G12 measures.
+  - GBA game 1 headless with sound: 223 frames/s (3.7x real time; G8 silent: 276). G12 measures.
 - **G6 decisions (2026-11-27, details in `docs/log/gba-06.md`):**
   - The PPU owns palette/VRAM/OAM and LCD registers 0x000-0x057; the bus keeps mirrors, widths and masks. Two
     events per line on the horizon: line start (VCOUNT, VBlank at 160, flag off at 227, VCount match) and HBlank
@@ -188,15 +188,15 @@ Change one only with a dated note here saying why.
       yourself": agent's Xvfb checks replace the owner-reported test; Deck check waived.
 - [x] G10 owner gate (2026-11-28): "I accept your checks" (waiver).
 - [x] G9 owner gate (2026-11-28): "the audio seem fine". Deck test waived after a clean first desktop run.
-- [x] GBA games (2026-11-28): the ROMs in `roms/`. `owner_gba_1.gba` = OWNER GBA 1, ABDE, Flash 128 K, no RTC;
-      `owner_gba_2.gba` = OWNER GBA 2, ABCE, Flash 128 K, cartridge RTC (G10). No game-code table exists.
+- [x] GBA games (2026-11-28): the ROMs in `roms/`. `owner_gba_1.gba` = GBA game 1, Flash 128 K, no RTC;
+      `owner_gba_2.gba` = GBA game 2, Flash 128 K, cartridge RTC (G10). No game-code table exists.
 - [x] G8 owner gate (2026-11-28): Deck play test passed (owner-reported). The owner prefers that the agent tests
       everything it can itself (Xvfb + xdotool in WSL) and asks only for Deck/physical checks.
 
 ## Open issues (none block the release)
 - Known accuracy failures (Game Boy and GBA) are listed and triaged in `docs/ACCURACY.md`.
 - If a game hangs while saving, revisit the instant-completion and Flash-ID decisions (G5 log, decisions 1-2);
-  Owner GBA ROMs 1 and 2 save fine.
+  Both GBA games save fine.
 - Logged and ignored by decision: SWIs 1Ah-1Eh, 20h-2Ah (sound driver, MultiBoot, HardReset, CustomHalt) warn once.
   HLE caps (G13): affine sets at 0x10000 items, decompression at 256 KiB output, each with a one-time warning.
 

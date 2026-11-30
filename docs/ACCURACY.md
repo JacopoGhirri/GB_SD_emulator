@@ -2,7 +2,7 @@
 
 Produced by `scripts/run_all_tests.sh` (run in WSL Ubuntu, rustc 1.100.0, Game Boy test ROMs v7.0 and the pinned GBA test ROMs present) on 2026-11-29 (GBA phase G13: robustness suite, decompression cap; 9 min 54 s wall time including the build). The `seconds` column is the time `cargo test` reports per test binary; the Game Boy `doctor_trace` suite now reads its logs from a copy on the Linux file system (`~/.cache/gb-sd-emulator/`), which took it from 85-158 s to 19 s.
 A "passed" test in a *recorded* sweep (Mooneye CGB, `cgb_sound`, `dmg_sound`, `acceptance/ppu`, `alyosha_sweep`) means the recorded results did not change; the per-ROM detail is under the table. SKIPPED counts tests that skipped for a missing ROM: the two skips are the deliberate missing-ROM tests in `harness_smoke` (Game Boy) and `gba_harness` (GBA).
-The Game Boy rows are unchanged since phase G1 (which added 9 `gb_sdl` unit tests); the rows from `unit: gba_cli` down to `saves` are the GBA work (G7 added `ppu_objects`, `ppu_effects`; G8 `gba_local`; G9 `audio_fifo`, `audio_determinism`, the GBA `wav`; G10 `rtc`; G11 the GBA `save_state` row (22 tests) and the owner GBA ROM 1 state check; G12 `alyosha_sweep`, `jsmolka_nes` in `jsmolka_cpu`, the prefetch test in `irq_timers` and 11 `gba_core` unit tests; G13 the GBA `robustness` row (9 tests) and 3 `gba_core` unit tests for the HLE BIOS bugs it found; the two rows named `save_state` are the Game Boy one (18) and the GBA one (22), and the two named `robustness` are the Game Boy one (7) and the GBA one (9)). Game Boy rows: unchanged in G13.
+The Game Boy rows are unchanged since phase G1 (which added 9 `gb_sdl` unit tests); the rows from `unit: gba_cli` down to `saves` are the GBA work (G7 added `ppu_objects`, `ppu_effects`; G8 `gba_local`; G9 `audio_fifo`, `audio_determinism`, the GBA `wav`; G10 `rtc`; G11 the GBA `save_state` row (22 tests) and the GBA game 1 state check; G12 `alyosha_sweep`, `jsmolka_nes` in `jsmolka_cpu`, the prefetch test in `irq_timers` and 11 `gba_core` unit tests; G13 the GBA `robustness` row (9 tests) and 3 `gba_core` unit tests for the HLE BIOS bugs it found; the two rows named `save_state` are the Game Boy one (18) and the GBA one (22), and the two named `robustness` are the Game Boy one (7) and the GBA one (9)). Game Boy rows: unchanged in G13.
 
 ```
 suite                               passed  failed ignored  SKIPPED  seconds
@@ -125,8 +125,8 @@ per-ROM summaries printed by the sweeps:
 | FuzzARM `THUMB_Any.gba` | **pass** | recorded |
 | FuzzARM `FuzzARM.gba` (mixed) | **pass** | recorded |
 | Hand-assembled sound ROMs (FIFO ramp via DMA1, timer select, FIFO reset, PSG pitch) | **pass** (every pop on time over 8200 pops; 1048.6 Hz within 1 %) | gated, `audio_fifo` |
-| Audio determinism (two programs, owner GBA ROM 1 when present) | **pass** (bit-identical; drain points do not matter) | gated, `audio_determinism` |
-| Save states: three hand-assembled stress programs at awkward moments, dense scans, damaged/foreign/fuzzed states; owner GBA ROM 1 state mid-replay | **pass** (22 tests; 67 of 68 loader fields caught by the sensitivity check, the 68th cannot differ; owner GBA ROM 1: 5 approved hashes after the load). G12: version 2, prefetch on in the system program; 5 of the 6 new prefetch fields caught, `restart_n` practically never differs at a save point | gated, `save_state`, `gba_local` |
+| Audio determinism (two programs, GBA game 1 when present) | **pass** (bit-identical; drain points do not matter) | gated, `audio_determinism` |
+| Save states: three hand-assembled stress programs at awkward moments, dense scans, damaged/foreign/fuzzed states; GBA game 1 state mid-replay | **pass** (22 tests; 67 of 68 loader fields caught by the sensitivity check, the 68th cannot differ; GBA game 1: 5 approved hashes after the load). G12: version 2, prefetch on in the system program; 5 of the 6 new prefetch fields caught, `restart_n` practically never differs at a save point | gated, `save_state`, `gba_local` |
 | jsmolka `nes.gba` | **pass** (r12 = 0, 51,812 instructions; code in VRAM, pipeline, STMDA into DMA registers) | gated (G12), `jsmolka_cpu` |
 | Hand-assembled prefetch timing (WAITCNT loop at 0x4317) | **pass**: 179 cycles, derived from the prefetch rules (181 without prefetch, as before) | gated (G12), `irq_timers` |
 | alyosha-tas `gba-tests` (102 ROMs: bus, DMA, interactions, LDM^, FIFO DMA, IRQ, memory, PPU, prefetcher, PSR, timer, timing) | **28 pass, 74 fail** (G12 start: 22). Per group: Bus 2/6, DMA 1/9, Interactions 0/16, LDM 8/8, STM 1/1, fifo_dma 2/9, irq 2/16, memory 2/2, ppu 3/8, prefetcher 6/18, psr 0/1, timer 0/3, timing 1/5 | recorded (exact outcome and failure value per ROM), `alyosha_sweep` |
@@ -174,7 +174,7 @@ filter or PWM-resolution emulation; the mixer runs on a 64-cycle grid. Details: 
   triage table below.
 
 ## Triage (by impact on real games)
-Impact is my judgement from what each ROM tests, not measured against a game list. Owner-played so far: owner GB ROM 1, owner GB ROM 2 (DMG) and owner GBC ROM 1 (CGB): no visible problems.
+Impact is my judgement from what each ROM tests, not measured against a game list. Owner-played so far: two GB games (DMG) and one GBC game (CGB): no visible problems.
 
 | Failure | Impact | Decision |
 |---|---|---|
@@ -182,15 +182,15 @@ Impact is my judgement from what each ROM tests, not measured against a game lis
 | Mooneye `halt_ime0_*`, `di_timing-GS`, `halt_ime1_timing2-GS` (DMG) | Low: HALT/EI edge timing. | Left. |
 | Mooneye `ppu` `intr_2_mode0_timing_sprites`, `hblank_ly_scx_timing`, `lcdon_*`, `stat_lyc_onoff`, `vblank_stat_intr` | Medium in theory (mode-3 length depends on SCX and sprites; games with mid-line raster effects), none seen in the games played. Needs a pixel-FIFO PPU. | Left: deep work, owner declined (2026-11-16). |
 | `dmg_sound` 10 (wave retrigger corruption) | Very low: games do not rely on it. | Left. |
-| `cgb_sound` 08, 09, 10, 11, 12 | Low: CGB length-counter/NR41 power-off and wave-RAM access rules; owner GBC ROM 1's audio was judged fine on desktop and Deck. | Left. |
-| AGE `speed-switch/spsw-*` (6 ROMs) | Low: exact DIV/TIMA/PPU phase across a speed switch; owner GBC ROM 1 switches speed without visible effect. | Left. |
+| `cgb_sound` 08, 09, 10, 11, 12 | Low: CGB length-counter/NR41 power-off and wave-RAM access rules; the GBC game's audio was judged fine on desktop and Deck. | Left. |
+| AGE `speed-switch/spsw-*` (6 ROMs) | Low: exact DIV/TIMA/PPU phase across a speed switch; the GBC game switches speed without visible effect. | Left. |
 | Mooneye `unused_hwio-C` (fails at FF68 in DMG-compat mode) | Very low. | Left. |
 | DMG-compat palettes on CGB (`mbc3-tester-cgb`, `rtc3test-*-cgb` references not run) | Only for a DMG-only ROM forced onto `--model cgb`: the frontend and CLI choose the model from the header, so a DMG game runs in DMG mode with the normal DMG renderer. No real game is affected. | Not fixed. Real DMG palettes arrive with task B7 (selectable palettes), which is the user-visible version of this. |
 | CGB DMG-compat register values (`boot_regs-cgb` table for all titles) | Very low. | Left. |
 
 Net: no accuracy fix is justified by a game the owner plays, so task A2 makes no code change.
 
-## GBA triage (phase G12, by impact on the owner's games: owner GBA ROMs 1 and 2)
+## GBA triage (phase G12, by impact on the owner's two GBA games)
 Impact is my judgement from what each ROM group tests (read from its `.asm` and README), not measured. Both games boot,
 play, save and reload headlessly and on the Deck (owner-reported, G8), and their approved replays pass. Owner
 decision (2026-11-28): implement only the prefetch buffer, time-boxed; record and leave everything else.
